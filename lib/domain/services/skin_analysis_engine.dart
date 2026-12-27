@@ -32,6 +32,46 @@ class SkinAnalysisEngine {
         : product.ingredientNames;
 
     final matchResult = _parser.matchIngredients(parsedNames, dictionary);
+
+    // Hiç geçerli içerik ayrıştırılamadıysa sahte "100 / Uygun" dönme.
+    if (matchResult.matched.isEmpty && matchResult.unknown.isEmpty) {
+      return AnalysisResult(
+        product: product,
+        compatibilityScore: 0,
+        verdict: CompatibilityVerdict.uygunDegil,
+        safeIngredients: const <Ingredient>[],
+        cautionIngredients: const <Ingredient>[],
+        riskyIngredients: const <Ingredient>[],
+        unknownIngredients: const <String>[],
+        allergyWarnings: const <String>[],
+        skinTypeFitScore: 0,
+        sensitiveSkinFitScore: 0,
+        summaryRecommendationTr:
+            'Analiz edilebilir geçerli bir içerik bulunamadı. '
+            'Lütfen ürünün INCI içerik listesini kontrol ederek tekrar dene.',
+      );
+    }
+
+    // Yalnızca sözlükte tanınmayan içerikler varsa nötr/dikkatli skor dön.
+    if (matchResult.matched.isEmpty && matchResult.unknown.isNotEmpty) {
+      return AnalysisResult(
+        product: product,
+        compatibilityScore: 50,
+        verdict: CompatibilityVerdict.dikkatliKullan,
+        safeIngredients: const <Ingredient>[],
+        cautionIngredients: const <Ingredient>[],
+        riskyIngredients: const <Ingredient>[],
+        unknownIngredients: matchResult.unknown,
+        allergyWarnings: const <String>[],
+        skinTypeFitScore: 50,
+        sensitiveSkinFitScore: 50,
+        summaryRecommendationTr:
+            'Listelenen ${matchResult.unknown.length} içerik sözlükte '
+            'bulunamadığı için kesin bir güvenlik değerlendirmesi yapılamadı. '
+            'Kullanmadan önce ürün etiketini incelemen ve yama testi yapman önerilir.',
+      );
+    }
+
     final normalizedAllergens = _normalizeAllergenSet(profile.allergens);
     final multiplier = profile.sensitivityLevel.penaltyMultiplier;
 
@@ -167,6 +207,7 @@ class SkinAnalysisEngine {
       verdict: verdict,
       riskyCount: riskyList.length,
       cautionCount: cautionList.length,
+      unknownCount: matchResult.unknown.length,
       allergyWarnings: allergyWarnings,
       beneficialNames: beneficialNames,
     );
@@ -198,23 +239,17 @@ class SkinAnalysisEngine {
   }
 
   String _normalizeAllergenKey(String input) {
-    final key = _parser.normalize(input).replaceAll(' ', '_');
+    final key = _parser.foldDiacritics(input).replaceAll(' ', '_');
     return switch (key) {
-      'parfüm' || 'parfum' || 'fragrance' || 'koku' => 'parfum',
+      'parfum' || 'fragrance' || 'koku' => 'parfum',
       'alkol' || 'alcohol' || 'alcohol_denat' || 'ethanol' => 'alkol',
       'paraben' || 'parabens' || 'parabenler' => 'paraben',
-      'sülfat' ||
-      'sulfat' ||
-      'sulfate' ||
-      'sulfates' ||
-      'sls' ||
-      'sles' => 'sulfat',
+      'sulfat' || 'sulfate' || 'sulfates' || 'sls' || 'sles' => 'sulfat',
       'silikon' || 'silicone' || 'silicones' => 'silikon',
-      'esansiyel_yağ' ||
       'esansiyel_yag' ||
       'essential_oil' ||
       'essential_oils' ||
-      'uçucu_yağ' => 'esansiyel_yag',
+      'ucucu_yag' => 'esansiyel_yag',
       'retinoid' || 'retinol' || 'retinoids' => 'retinoid',
       'koruyucu' || 'preservative' || 'preservatives' => 'koruyucu',
       'formaldehit' || 'formaldehyde' => 'formaldehit',
@@ -242,16 +277,21 @@ class SkinAnalysisEngine {
     required CompatibilityVerdict verdict,
     required int riskyCount,
     required int cautionCount,
+    required int unknownCount,
     required List<String> allergyWarnings,
     required List<String> beneficialNames,
   }) {
     final skinLabel = profile.skinType.labelTr.toLowerCase();
+    final unknownNote = unknownCount > 0
+        ? ' Ayrıca $unknownCount içerik henüz sözlükte yer almadığından '
+              'etiketi kontrol etmen önerilir.'
+        : '';
 
     if (allergyWarnings.isNotEmpty) {
       return 'Profilinde işaretlediğin alerjenlerle eşleşen '
           '${allergyWarnings.length} içerik tespit edildi; $skinLabel cildin '
           'için bu ürünü kullanmadan önce alternatiflere yönelmen önerilir. '
-          'Kullanman gerekirse bilek içi yama testi yap.';
+          'Kullanman gerekirse bilek içi yama testi yap.$unknownNote';
     }
 
     if (verdict == CompatibilityVerdict.uygun) {
@@ -259,22 +299,23 @@ class SkinAnalysisEngine {
         final joined = beneficialNames.join(' ve ');
         return 'Bu ürün $skinLabel cildinle yüksek uyum gösteriyor; '
             '$joined gibi destekleyici içerikler öne çıkıyor. '
-            'Günlük rutininde güvenle değerlendirebilirsin.';
+            'Günlük rutininde güvenle değerlendirebilirsin.$unknownNote';
       }
       return 'Bu ürün $skinLabel cilt profilin için dengeli ve güvenli '
-          'bir içerik yapısına sahip. Rutinine rahatlıkla ekleyebilirsin.';
+          'bir içerik yapısına sahip. Rutinine rahatlıkla ekleyebilirsin.'
+          '$unknownNote';
     }
 
     if (verdict == CompatibilityVerdict.dikkatliKullan) {
       return '$skinLabel cildin için dikkat gerektiren '
           '${cautionCount + riskyCount} bileşen içeriyor. '
           'Düzenli kullanımdan önce küçük bir bölgede yama testi yapman '
-          've tepkiyi gözlemlemen önerilir.';
+          've tepkiyi gözlemlemen önerilir.$unknownNote';
     }
 
     return '$skinLabel cilt profilin için yüksek risk taşıyan $riskyCount '
         've dikkat gerektiren $cautionCount içerik bulundu. '
         'Tahriş veya hassasiyet riskini azaltmak adına daha sade içerikli '
-        'bir alternatif tercih etmen daha güvenli olacaktır.';
+        'bir alternatif tercih etmen daha güvenli olacaktır.$unknownNote';
   }
 }
