@@ -1,11 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/providers/clock_provider.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../data/repositories/repository_providers.dart';
 import '../../../domain/models/analysis_result.dart';
 import '../../../domain/models/product.dart';
 import '../../../domain/models/tracked_product.dart';
+import '../../expiry/application/tracked_products_controller.dart';
 import 'ingredient_analysis_screen.dart';
 
 /// Bir ürünün kişiselleştirilmiş cilt uyumluluk analizini gösteren ekran.
@@ -324,7 +325,7 @@ class ProductAnalysisScreen extends ConsumerWidget {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final openedAt = DateTime.now();
+            final openedAt = ref.read(clockProvider)();
             final estimatedExpiry = TrackedProduct.calculateExpiryFromPao(
               openedAt,
               selectedPao,
@@ -395,8 +396,9 @@ class ProductAnalysisScreen extends ConsumerWidget {
                   const SizedBox(height: 18),
                   ElevatedButton(
                     onPressed: () async {
+                      final now = ref.read(clockProvider)();
                       final tracked = TrackedProduct(
-                        id: 'trk_${DateTime.now().microsecondsSinceEpoch}',
+                        id: 'trk_${now.microsecondsSinceEpoch}',
                         barcode: result.product.barcode,
                         productName: result.product.name,
                         brand: result.product.brand,
@@ -409,7 +411,7 @@ class ProductAnalysisScreen extends ConsumerWidget {
                             : notesController.text.trim(),
                       );
                       await ref
-                          .read(trackedProductRepositoryProvider)
+                          .read(trackedProductsProvider.notifier)
                           .upsert(tracked);
                       if (ctx.mounted) Navigator.of(ctx).pop(true);
                     },
