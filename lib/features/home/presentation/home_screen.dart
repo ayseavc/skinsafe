@@ -9,9 +9,9 @@ import '../../../domain/models/analysis_result.dart';
 import '../../../domain/models/scan_history_entry.dart';
 import '../../../domain/models/user_skin_profile.dart';
 import '../../analysis/presentation/product_analysis_screen.dart';
-import '../../dictionary/presentation/dictionary_preview_screen.dart';
+import '../../dictionary/presentation/dictionary_screen.dart';
 import '../../profile/application/profile_controller.dart';
-import '../../recommendations/presentation/recommended_preview_screen.dart';
+import '../../recommendations/presentation/recommendations_screen.dart';
 import '../application/home_providers.dart';
 
 /// Kişiselleştirilmiş SkinSafe ana sayfa paneli.
@@ -156,7 +156,7 @@ class HomeScreen extends ConsumerWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const RecommendedPreviewScreen(),
+                        builder: (_) => const RecommendationsScreen(),
                       ),
                     );
                   },
@@ -168,7 +168,7 @@ class HomeScreen extends ConsumerWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const DictionaryPreviewScreen(),
+                        builder: (_) => const DictionaryScreen(),
                       ),
                     );
                   },
