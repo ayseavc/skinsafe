@@ -105,7 +105,7 @@ class SkinAnalysisEngine {
         sensitiveFit -= 20.0;
 
         final groupLabels = matchedAllergens
-            .map(_allergenDisplayLabel)
+            .map(allergenDisplayLabel)
             .join(', ');
         allergyWarnings.add(
           '${ingredient.turkishName} (${ingredient.inciName}) — profilindeki '
@@ -227,10 +227,25 @@ class SkinAnalysisEngine {
     );
   }
 
+  /// Verilen içerik maddesinin kullanıcı profilindeki alerjenlerle çakışan
+  /// okunabilir Türkçe grup etiketlerini döner.
+  List<String> matchedAllergenLabels(
+    Ingredient ingredient,
+    UserSkinProfile profile,
+  ) {
+    final profileAllergens = _normalizeAllergenSet(profile.allergens);
+    if (profileAllergens.isEmpty || ingredient.allergenGroups.isEmpty) {
+      return const <String>[];
+    }
+    final groups = _normalizeAllergenSet(ingredient.allergenGroups);
+    final hits = groups.intersection(profileAllergens);
+    return hits.map(allergenDisplayLabel).toList();
+  }
+
   Set<String> _normalizeAllergenSet(List<String> items) {
     final normalized = <String>{};
     for (final raw in items) {
-      final token = _normalizeAllergenKey(raw);
+      final token = normalizeAllergenKey(raw);
       if (token.isNotEmpty) {
         normalized.add(token);
       }
@@ -238,7 +253,8 @@ class SkinAnalysisEngine {
     return normalized;
   }
 
-  String _normalizeAllergenKey(String input) {
+  /// Alerjen anahtarını Türkçe/İngilizce ve aksan farklarından bağımsız normalize eder.
+  String normalizeAllergenKey(String input) {
     final key = _parser.foldDiacritics(input).replaceAll(' ', '_');
     return switch (key) {
       'parfum' || 'fragrance' || 'koku' => 'parfum',
@@ -257,8 +273,9 @@ class SkinAnalysisEngine {
     };
   }
 
-  String _allergenDisplayLabel(String normalizedKey) {
-    return switch (normalizedKey) {
+  /// Normalize edilmiş alerjen grubu anahtarının Türkçe görünen etiketini döner.
+  String allergenDisplayLabel(String normalizedKey) {
+    return switch (normalizeAllergenKey(normalizedKey)) {
       'parfum' => 'parfüm',
       'alkol' => 'alkol',
       'paraben' => 'paraben',

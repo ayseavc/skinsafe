@@ -51,24 +51,33 @@ class IngredientRepository {
   }
 
   List<Ingredient> search(String query, {SafetyLevel? safetyFilter}) {
-    final normalizedQuery = _parser.normalize(query);
+    final foldedQuery = _parser.foldDiacritics(query);
+    final exactCandidateHit = foldedQuery.isEmpty
+        ? null
+        : findByInciOrAlias(query);
+
     return _ingredients.where((ingredient) {
       if (safetyFilter != null && ingredient.baseSafety != safetyFilter) {
         return false;
       }
-      if (normalizedQuery.isEmpty) return true;
+      if (foldedQuery.isEmpty) return true;
 
-      if (_parser.normalize(ingredient.inciName).contains(normalizedQuery)) {
+      if (exactCandidateHit != null && exactCandidateHit.id == ingredient.id) {
         return true;
       }
-      if (_parser.normalize(ingredient.turkishName).contains(normalizedQuery)) {
+      if (_parser.foldDiacritics(ingredient.inciName).contains(foldedQuery)) {
         return true;
       }
-      if (_parser.normalize(ingredient.functionTr).contains(normalizedQuery)) {
+      if (_parser
+          .foldDiacritics(ingredient.turkishName)
+          .contains(foldedQuery)) {
+        return true;
+      }
+      if (_parser.foldDiacritics(ingredient.functionTr).contains(foldedQuery)) {
         return true;
       }
       return ingredient.aliases.any(
-        (alias) => _parser.normalize(alias).contains(normalizedQuery),
+        (alias) => _parser.foldDiacritics(alias).contains(foldedQuery),
       );
     }).toList();
   }
