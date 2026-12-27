@@ -1,13 +1,27 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skinsafe/app/skinsafe_app.dart';
+import 'package:skinsafe/data/repositories/profile_repository.dart';
+import 'package:skinsafe/domain/models/user_skin_profile.dart';
 
 void main() {
   testWidgets('renders 4 navigation tabs and switches between screens', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({
+      ProfileRepository.storageKey: jsonEncode(
+        UserSkinProfile.defaultProfile
+            .copyWith(onboardingCompleted: true)
+            .toJson(),
+      ),
+    });
+
     await tester.pumpWidget(const ProviderScope(child: SkinSafeApp()));
+    await tester.pumpAndSettle();
 
     // Alt navigasyonda 4 Türkçe sekme görünür olmalı
     expect(find.byType(NavigationDestination), findsNWidgets(4));
