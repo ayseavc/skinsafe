@@ -36,7 +36,7 @@ void main() {
     // Tara sekmesine geç
     await tester.tap(find.text('Tara'));
     await tester.pumpAndSettle();
-    expect(find.text('Ürün ve İçerik Tara'), findsOneWidget);
+    expect(find.text('Barkodu Elle Gir'), findsOneWidget);
 
     // Takvim sekmesine geç
     await tester.tap(find.text('Takvim'));

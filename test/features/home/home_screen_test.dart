@@ -113,7 +113,7 @@ void main() {
       // Barkod Tara -> Tara sekmesi
       await tester.tap(find.text('Barkod Tara'));
       await tester.pumpAndSettle();
-      expect(find.text('Ürün ve İçerik Tara'), findsOneWidget);
+      expect(find.text('Barkodu Elle Gir'), findsOneWidget);
 
       // Ana Sayfa'ya dön, Son Kullanım Takibi -> Takvim sekmesi
       await tester.tap(find.text('Ana Sayfa').last);
