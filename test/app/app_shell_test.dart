@@ -31,7 +31,7 @@ void main() {
     expect(find.text('Profil'), findsOneWidget);
 
     // Başlangıç ekranı: Ana Sayfa
-    expect(find.text('SkinSafe ile Cildini Tanı'), findsOneWidget);
+    expect(find.text('Hızlı İşlemler'), findsOneWidget);
 
     // Tara sekmesine geç
     await tester.tap(find.text('Tara'));
@@ -51,6 +51,6 @@ void main() {
     // Ana Sayfa sekmesine geri dön
     await tester.tap(find.text('Ana Sayfa').last);
     await tester.pumpAndSettle();
-    expect(find.text('SkinSafe ile Cildini Tanı'), findsOneWidget);
+    expect(find.text('Hızlı İşlemler'), findsOneWidget);
   });
 }
