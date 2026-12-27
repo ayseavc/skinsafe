@@ -454,10 +454,17 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: textTheme.bodyMedium),
-        Text(value, style: textTheme.titleSmall),
+        Expanded(child: Text(label, style: textTheme.bodyMedium)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: textTheme.titleSmall,
+          ),
+        ),
       ],
     );
   }
