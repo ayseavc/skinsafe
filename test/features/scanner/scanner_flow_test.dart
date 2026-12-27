@@ -1,0 +1,292 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skinsafe/app/app_shell.dart';
+import 'package:skinsafe/core/theme/app_theme.dart';
+import 'package:skinsafe/data/remote/open_beauty_facts_client.dart';
+import 'package:skinsafe/data/remote/supabase_product_data_source.dart';
+import 'package:skinsafe/data/repositories/profile_repository.dart';
+import 'package:skinsafe/data/repositories/repository_providers.dart';
+import 'package:skinsafe/data/repositories/scan_history_repository.dart';
+import 'package:skinsafe/domain/models/models.dart';
+import 'package:skinsafe/features/scanner/presentation/scanner_screen.dart';
+import 'package:skinsafe/features/scanner/presentation/widgets/camera_scanner_viewport.dart';
+
+class _EmptyRemoteCache implements RemoteProductCache {
+  @override
+  Future<Product?> findByBarcode(String barcode) async => null;
+}
+
+class _ThrowingRemoteCache implements RemoteProductCache {
+  @override
+  Future<Product?> findByBarcode(String barcode) async {
+    throw Exception('Network unavailable');
+  }
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      ProfileRepository.storageKey: jsonEncode(
+        const UserSkinProfile(
+          displayName: 'Test',
+          skinType: SkinType.sensitive,
+          sensitivityLevel: SensitivityLevel.high,
+          allergens: ['parfüm'],
+          onboardingCompleted: true,
+        ).toJson(),
+      ),
+    });
+  });
+
+  Widget buildScannerApp({
+    required OpenBeautyFactsClient obfClient,
+    RemoteProductCache? remoteCache,
+    ValueChanged<ValueChanged<String>>? onCameraMounted,
+    Widget? cameraOverride,
+  }) {
+    return ProviderScope(
+      overrides: [
+        navigationTabProvider.overrideWith(_FixedScannerTabNotifier.new),
+        remoteProductCacheProvider.overrideWithValue(
+          remoteCache ?? _EmptyRemoteCache(),
+        ),
+        openBeautyFactsClientProvider.overrideWithValue(obfClient),
+        scannerCameraBuilderProvider.overrideWithValue((
+          context,
+          onBarcodeDetected,
+          torchEnabled,
+          active,
+        ) {
+          onCameraMounted?.call(onBarcodeDetected);
+          return cameraOverride ??
+              const Center(child: Text('Sahte Kamera Önizleme'));
+        }),
+      ],
+      child: MaterialApp(
+        theme: SkinSafeTheme.lightTheme,
+        home: const ScannerScreen(),
+      ),
+    );
+  }
+
+  group('ScannerScreen & ManualInciScreen flows', () {
+    testWidgets(
+      'looks up non-seed barcode via mock Open Beauty Facts and records history',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        ValueChanged<String>? triggerScan;
+        final mockObf = OpenBeautyFactsClient(
+          httpClient: MockClient((_) async {
+            return http.Response(
+              jsonEncode({
+                'status': 1,
+                'product': {
+                  'product_name': 'External Mist Spray',
+                  'brands': 'GlobalSkin',
+                  'categories': 'Tonik',
+                  'ingredients_text':
+                      'Aqua, Glycerin, Parfum, Xylitylglucoside',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }),
+        );
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: mockObf,
+            onCameraMounted: (cb) => triggerScan = cb,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        triggerScan!('4000111222333');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ürün Analizi'), findsOneWidget);
+        expect(find.text('Open Beauty Facts'), findsOneWidget);
+        expect(find.text('External Mist Spray'), findsOneWidget);
+        expect(find.text('Alerji Profiline Göre Uyarılar'), findsOneWidget);
+        expect(find.text('Bilinmeyen: 1'), findsOneWidget);
+
+        const historyRepo = ScanHistoryRepository();
+        final entries = await historyRepo.getAll();
+        expect(entries.length, 1);
+        expect(entries.first.barcode, '4000111222333');
+      },
+    );
+
+    testWidgets(
+      'falls back to ManualInciScreen on notFound and completes manual analysis',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        ValueChanged<String>? triggerScan;
+        final mockObf = OpenBeautyFactsClient(
+          httpClient: MockClient((_) async => http.Response('{}', 404)),
+        );
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: mockObf,
+            onCameraMounted: (cb) => triggerScan = cb,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        triggerScan!('9998887770001');
+        await tester.pumpAndSettle();
+
+        // Manuel INCI ekranı barkod dolu olarak açılmalı
+        expect(find.text('Manuel İçerik Analizi'), findsOneWidget);
+        expect(find.text('9998887770001'), findsOneWidget);
+
+        await tester.enterText(find.byType(TextField).at(0), 'El Kremi Manuel');
+        await tester.enterText(
+          find.byType(TextField).last,
+          'İçindekiler: Aqua, Parfum (Fragrance), Proprietary Complex Z',
+        );
+        await tester.scrollUntilVisible(
+          find.text('İçeriği Analiz Et'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('İçeriği Analiz Et'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ürün Analizi'), findsOneWidget);
+        expect(find.text('Manuel Analiz'), findsOneWidget);
+        expect(find.text('El Kremi Manuel'), findsOneWidget);
+        expect(find.text('Alerji Profiline Göre Uyarılar'), findsOneWidget);
+        expect(find.text('Bilinmeyen: 1'), findsOneWidget);
+
+        const historyRepo = ScanHistoryRepository();
+        final entries = await historyRepo.getAll();
+        expect(entries.length, 1);
+        expect(entries.first.productName, 'El Kremi Manuel');
+      },
+    );
+
+    testWidgets(
+      'handles invalid barcode, camera permission fallback, and network error gracefully',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: OpenBeautyFactsClient(
+              httpClient: MockClient((_) async => http.Response('{}', 404)),
+            ),
+            remoteCache: _ThrowingRemoteCache(),
+            cameraOverride: const Center(child: Text('Kamera izni verilmedi.')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kamera izni verilmedi.'), findsOneWidget);
+
+        // Boş barkod uyarısı
+        await tester.tap(find.text('Sorgula'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Lütfen geçerli bir barkod numarası gir.'),
+          findsOneWidget,
+        );
+
+        // Ağ hatası durumunda çökmeden uyarı göster
+        await tester.enterText(find.byType(TextField).first, '4000999888777');
+        await tester.tap(find.text('Sorgula'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('bağlantı hatası oluştu'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'debounces rapid duplicate barcode detections to a single lookup',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var obfCalls = 0;
+        ValueChanged<String>? triggerScan;
+        final mockObf = OpenBeautyFactsClient(
+          httpClient: MockClient((_) async {
+            obfCalls++;
+            return http.Response(
+              jsonEncode({
+                'status': 1,
+                'product': {
+                  'product_name': 'Debounce Serum',
+                  'brands': 'TestLab',
+                  'ingredients_text': 'Aqua, Glycerin',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }),
+        );
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: mockObf,
+            onCameraMounted: (cb) => triggerScan = cb,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        triggerScan!('5556667778889');
+        triggerScan!('5556667778889');
+        triggerScan!('5556667778889');
+        await tester.pumpAndSettle();
+
+        expect(obfCalls, 1);
+        expect(find.text('Debounce Serum'), findsOneWidget);
+      },
+    );
+
+    testWidgets('quick demo barcode chip opens ProductAnalysisScreen', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        buildScannerApp(
+          obfClient: OpenBeautyFactsClient(
+            httpClient: MockClient((_) async => http.Response('{}', 404)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Hydra Boost'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ürün Analizi'), findsOneWidget);
+      expect(find.text('Hydra Boost Nemlendirici Jel'), findsOneWidget);
+    });
+  });
+}
+
+class _FixedScannerTabNotifier extends NavigationTabNotifier {
+  @override
+  int build() => 1;
+}

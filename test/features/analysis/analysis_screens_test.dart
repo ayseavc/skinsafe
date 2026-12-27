@@ -99,6 +99,11 @@ void main() {
         expect(find.text('Bilinmeyen (2)'), findsOneWidget);
 
         // Riskli filtresine geç ve açıklama genişlet
+        await tester.drag(
+          find.byType(SingleChildScrollView).first,
+          const Offset(-260, 0),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Riskli (3)'));
         await tester.pumpAndSettle();
         expect(find.text('Parfüm'), findsOneWidget);
