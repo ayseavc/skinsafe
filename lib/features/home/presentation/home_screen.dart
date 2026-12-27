@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_shell.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../data/repositories/repository_providers.dart';
 import '../../../domain/models/analysis_result.dart';
 import '../../../domain/models/scan_history_entry.dart';
 import '../../../domain/models/user_skin_profile.dart';
+import '../../analysis/presentation/product_analysis_screen.dart';
 import '../../dictionary/presentation/dictionary_preview_screen.dart';
 import '../../profile/application/profile_controller.dart';
 import '../../recommendations/presentation/recommended_preview_screen.dart';
@@ -252,7 +254,40 @@ class HomeScreen extends ConsumerWidget {
                 return Column(
                   children: [
                     for (final entry in visible) ...[
-                      _RecentScanCard(entry: entry),
+                      _RecentScanCard(
+                        entry: entry,
+                        onTap: () {
+                          final product = ref
+                              .read(productRepositoryProvider)
+                              .findByBarcode(entry.barcode);
+                          if (product == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Bu ürünün yerel içeriği bulunamadı; '
+                                  'Tara sekmesinden tekrar sorgulayabilirsin.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          final analysis = ref
+                              .read(skinAnalysisEngineProvider)
+                              .analyze(
+                                product: product,
+                                profile: profile,
+                                dictionary: ref
+                                    .read(ingredientRepositoryProvider)
+                                    .getAll(),
+                              );
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  ProductAnalysisScreen(result: analysis),
+                            ),
+                          );
+                        },
+                      ),
                       const SizedBox(height: 10),
                     ],
                   ],
@@ -359,9 +394,10 @@ class _QuickActionCard extends StatelessWidget {
 }
 
 class _RecentScanCard extends StatelessWidget {
-  const _RecentScanCard({required this.entry});
+  const _RecentScanCard({required this.entry, required this.onTap});
 
   final ScanHistoryEntry entry;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -379,45 +415,52 @@ class _RecentScanCard extends StatelessWidget {
     };
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '${entry.compatibilityScore}',
+                  style: textTheme.titleMedium?.copyWith(color: color),
+                ),
               ),
-              alignment: Alignment.center,
-              child: Text(
-                '${entry.compatibilityScore}',
-                style: textTheme.titleMedium?.copyWith(color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(entry.productName, style: textTheme.titleSmall),
+                    Text(entry.brand, style: textTheme.bodySmall),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(entry.productName, style: textTheme.titleSmall),
-                  Text(entry.brand, style: textTheme.bodySmall),
-                ],
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  entry.verdict.labelTr,
+                  style: textTheme.labelMedium?.copyWith(color: color),
+                ),
               ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                entry.verdict.labelTr,
-                style: textTheme.labelMedium?.copyWith(color: color),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
