@@ -37,16 +37,99 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Package versioned APK
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_OR_VERSION="${GITHUB_REF_NAME}"
+          else
+            TAG_OR_VERSION="v$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)"
+          fi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/SkinSafe-${TAG_OR_VERSION}-android.apk"
+          ls -lh dist/
+
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: skinsafe-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: dist/SkinSafe-*-android.apk
           if-no-files-found: error
 
+  build-ios-unsigned:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release iOS app (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_OR_VERSION="${GITHUB_REF_NAME}"
+          else
+            TAG_OR_VERSION="v$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)"
+          fi
+          mkdir -p build/ipa/Payload dist
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          (cd build/ipa && zip -qry "../../dist/SkinSafe-${TAG_OR_VERSION}-ios-unsigned.ipa" Payload)
+          ls -lh dist/
+
+      - name: Upload unsigned iOS IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: skinsafe-release-ios-unsigned
+          path: dist/SkinSafe-*-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs:
+      - build-apk
+      - build-ios-unsigned
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+          pattern: skinsafe-release-*
+
+      - name: Verify release assets
+        run: ls -lh release-assets
+
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: release-assets/SkinSafe-*
           generate_release_notes: true
+          body: |
+            ## SkinSafe ${{ github.ref_name }} — Kurulum ve Kullanım
+
+            ### Android (APK)
+            Aşağıdaki **`SkinSafe-${{ github.ref_name }}-android.apk`** dosyasına dokunup indirin ve yükleyin. Kurulum sırasında gerekirse **"Bilinmeyen kaynaklardan uygulama yükleme"** iznini verin.
+
+            ### iOS (iPhone) & Android Web / PWA
+            Tarayıcıdan doğrudan açıp uygulama gibi kurmak için:
+            https://ayseavc.github.io/skinsafe/
+
+            - **iPhone (Safari):** Linki açın → **Paylaş** simgesine dokunun → **Ana Ekrana Ekle**.
+            - **Android (Chrome):** Linki açın → Menü → **Ana ekrana ekle / Uygulamayı yükle**.
+
+            ### iOS İmzasız IPA (İleri Düzey / Sideload)
+            **`SkinSafe-${{ github.ref_name }}-ios-unsigned.ipa`** dosyası Apple Developer imzası içermez; Safari'den doğrudan kurulamaz. **AltStore** veya **Sideloadly** gibi araçlarla imzalanarak kurulabilir.
