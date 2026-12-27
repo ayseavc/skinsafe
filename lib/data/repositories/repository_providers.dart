@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/services/hybrid_product_lookup_service.dart';
 import '../../domain/services/inci_parser.dart';
 import '../../domain/services/skin_analysis_engine.dart';
+import '../remote/open_beauty_facts_client.dart';
+import '../remote/supabase_product_data_source.dart';
 import 'ingredient_repository.dart';
 import 'product_repository.dart';
 import 'profile_repository.dart';
@@ -32,4 +35,20 @@ final trackedProductRepositoryProvider = Provider<TrackedProductRepository>(
 
 final scanHistoryRepositoryProvider = Provider<ScanHistoryRepository>(
   (ref) => const ScanHistoryRepository(),
+);
+
+final remoteProductCacheProvider = Provider<RemoteProductCache>(
+  (ref) => SupabaseProductDataSource(parser: ref.watch(inciParserProvider)),
+);
+
+final openBeautyFactsClientProvider = Provider<OpenBeautyFactsClient>(
+  (ref) => OpenBeautyFactsClient(parser: ref.watch(inciParserProvider)),
+);
+
+final hybridProductLookupServiceProvider = Provider<HybridProductLookupService>(
+  (ref) => HybridProductLookupService(
+    localRepository: ref.watch(productRepositoryProvider),
+    remoteCache: ref.watch(remoteProductCacheProvider),
+    openBeautyFactsClient: ref.watch(openBeautyFactsClientProvider),
+  ),
 );
