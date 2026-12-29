@@ -24,8 +24,7 @@ void main() {
       () {
         const label =
             'Aqua (Water), Glycerin, Xylitylglucoside, Anhydroxylitol, '
-            'Acrylates/C10-30 Alkyl Acrylate Crosspolymer, Tetrasodium EDTA, '
-            'Ethylhexylglycerin';
+            'SyntheticPolymerX99, ProprietaryPeptideZ4, UnknownExtractQ7';
 
         final result = engine.analyze(
           product: externalProduct(label),
@@ -42,9 +41,9 @@ void main() {
           containsAll([
             'Xylitylglucoside',
             'Anhydroxylitol',
-            'Acrylates/C10-30 Alkyl Acrylate Crosspolymer',
-            'Tetrasodium EDTA',
-            'Ethylhexylglycerin',
+            'SyntheticPolymerX99',
+            'ProprietaryPeptideZ4',
+            'UnknownExtractQ7',
           ]),
         );
         expect(result.compatibilityScore, inInclusiveRange(0, 100));
@@ -60,7 +59,7 @@ void main() {
 Ingredients / İçindekiler:
 Aqua 60%; Niacinamide [Vitamin B3] 5%;
 - 1,2-Hexanediol;
-May Contain: [+/- CI 77891 (Titanium Dioxide), CI 77492]...
+May Contain: [+/- CI 77891 (Titanium Dioxide), CI 779999]...
 ''';
 
       final parsed = parser.parse(noisyLabel);
@@ -72,7 +71,7 @@ May Contain: [+/- CI 77891 (Titanium Dioxide), CI 77492]...
           'Niacinamide [Vitamin B3]',
           '1,2-Hexanediol',
           'CI 77891 (Titanium Dioxide)',
-          'CI 77492',
+          'CI 779999',
         ]),
       );
       expect(parsed.any((item) => item.contains('+/-')), isFalse);
@@ -87,7 +86,7 @@ May Contain: [+/- CI 77891 (Titanium Dioxide), CI 77492]...
         result.safeIngredients.map((e) => e.id),
         containsAll(['aqua', 'niacinamide', 'hexanediol', 'titanium_dioxide']),
       );
-      expect(result.unknownIngredients, contains('CI 77492'));
+      expect(result.unknownIngredients, contains('CI 779999'));
     });
 
     test(

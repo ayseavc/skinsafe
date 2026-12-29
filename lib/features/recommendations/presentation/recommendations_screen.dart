@@ -129,14 +129,24 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        '${profile.skinType.labelTr} cilt • '
-                        '${profile.sensitivityLevel.labelTr} hassasiyet • '
-                        '$allergenText',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${profile.skinType.labelTr} cilt • '
+                            '${profile.sensitivityLevel.labelTr} hassasiyet • '
+                            '$allergenText',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Kayıtlı katalog ve taradığın ürünlerden cildine en uyumlular',
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ),
                   ],

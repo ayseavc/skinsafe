@@ -1,8 +1,9 @@
 import '../../domain/models/ingredient.dart';
 import '../../domain/models/safety_level.dart';
 import '../../domain/models/skin_type.dart';
+import 'ingredients_seed_extended.dart';
 
-/// 72 adet gerçek kozmetik INCI içerik maddesi içeren Türkçe sözlük seed verisi.
+/// 210+ adet gerçek kozmetik INCI içerik maddesi içeren Türkçe sözlük seed verisi.
 const List<Ingredient> kSeedIngredients = [
   // --- GÜVENLİ / FAYDALI (39 madde) ---
   Ingredient(
@@ -878,8 +879,10 @@ const List<Ingredient> kSeedIngredients = [
     turkishName: 'Metilparaben',
     aliases: [],
     functionTr: 'Koruyucu',
-    baseSafety: SafetyLevel.risky,
-    descriptionTr: 'Tartışmalı paraben grubu koruyucu; hassas ciltlerde kaçınılması önerilir.',
+    baseSafety: SafetyLevel.caution,
+    descriptionTr:
+        'AB kozmetik yönetmeliğinde belirlenen üst sınırlar içinde izinli koruyucu; '
+        'hassas veya paraben kaçınan ciltler dikkat etmelidir.',
     beneficialFor: [],
     avoidFor: [SkinType.sensitive],
     allergenGroups: ['paraben', 'koruyucu'],
@@ -891,8 +894,10 @@ const List<Ingredient> kSeedIngredients = [
     turkishName: 'Propilparaben',
     aliases: [],
     functionTr: 'Koruyucu',
-    baseSafety: SafetyLevel.risky,
-    descriptionTr: 'Endokrin bozucu şüphesi nedeniyle pek çok temiz içerikli markada kullanılmayan koruyucu.',
+    baseSafety: SafetyLevel.caution,
+    descriptionTr:
+        'AB kozmetik yönetmeliğinde belirlenen üst sınırlar içinde izinli koruyucu; '
+        'hassas veya paraben kaçınan ciltler dikkat etmelidir.',
     beneficialFor: [],
     avoidFor: [SkinType.sensitive],
     allergenGroups: ['paraben', 'koruyucu'],
@@ -1037,4 +1042,5 @@ const List<Ingredient> kSeedIngredients = [
     allergenGroups: ['koruyucu'],
     comedogenicRating: 0,
   ),
+  ...kExtendedSeedIngredients,
 ];

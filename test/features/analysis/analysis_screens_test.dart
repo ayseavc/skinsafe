@@ -28,7 +28,7 @@ void main() {
       category: 'Nemlendirici',
       rawIngredientsText:
           'Aqua, Glycerin, Parfum, Methylparaben, Sodium Lauryl Sulfate, '
-          'Xylitylglucoside, Tetrasodium EDTA',
+          'Xylitylglucoside, SyntheticCompoundZ9',
       ingredientNames: [],
       source: ProductSource.openBeautyFacts,
     );
@@ -123,7 +123,7 @@ void main() {
         await tester.tap(find.text('Bilinmeyen (2)'));
         await tester.pumpAndSettle();
         expect(find.text('Xylitylglucoside'), findsOneWidget);
-        expect(find.text('Tetrasodium EDTA'), findsOneWidget);
+        expect(find.text('SyntheticCompoundZ9'), findsOneWidget);
       },
     );
 
