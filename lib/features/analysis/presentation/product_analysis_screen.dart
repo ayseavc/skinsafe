@@ -38,6 +38,8 @@ class ProductAnalysisScreen extends ConsumerWidget {
     final sourceLabel = switch (result.product.source) {
       ProductSource.localSeed || ProductSource.supabase => 'Katalog',
       ProductSource.openBeautyFacts => 'Open Beauty Facts',
+      ProductSource.openProductsFacts => 'Open Products Facts',
+      ProductSource.openFoodFacts => 'Open Food Facts',
       ProductSource.manual => 'Manuel Analiz',
     };
 

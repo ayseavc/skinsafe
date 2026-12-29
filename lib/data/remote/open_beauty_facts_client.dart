@@ -15,8 +15,13 @@ class OpenBeautyFactsClient {
   }) : _httpClient = httpClient ?? http.Client(),
        _parser = parser ?? const InciParser();
 
-  static const String baseUrl =
+  static const String openBeautyFactsBaseUrl =
       'https://world.openbeautyfacts.org/api/v2/product';
+  static const String openProductsFactsBaseUrl =
+      'https://world.openproductsfacts.org/api/v2/product';
+  static const String openFoodFactsBaseUrl =
+      'https://world.openfoodfacts.org/api/v2/product';
+  static const String baseUrl = openBeautyFactsBaseUrl;
   static const String userAgent = 'SkinSafe/1.0 (Flutter)';
 
   final http.Client _httpClient;
@@ -24,11 +29,18 @@ class OpenBeautyFactsClient {
   final Duration timeout;
 
   /// Barkoda göre ürün bilgisini çeker; bulunamazsa veya hata oluşursa `null` döner.
-  Future<Product?> fetchProductByBarcode(String barcode) async {
+  Future<Product?> fetchProductByBarcode(
+    String barcode, {
+    String? baseUrlOverride,
+    ProductSource source = ProductSource.openBeautyFacts,
+  }) async {
     final cleaned = barcode.trim();
     if (cleaned.isEmpty) return null;
 
-    final uri = Uri.parse('$baseUrl/${Uri.encodeComponent(cleaned)}.json');
+    final resolvedBaseUrl = baseUrlOverride ?? baseUrl;
+    final uri = Uri.parse(
+      '$resolvedBaseUrl/${Uri.encodeComponent(cleaned)}.json',
+    );
     try {
       final response = await _httpClient
           .get(
@@ -88,7 +100,7 @@ class OpenBeautyFactsClient {
         rawIngredientsText: rawIngredients,
         ingredientNames: _parser.parse(rawIngredients),
         imageUrl: imageUrl,
-        source: ProductSource.openBeautyFacts,
+        source: source,
       );
     } on TimeoutException {
       return null;

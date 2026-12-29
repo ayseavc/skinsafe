@@ -57,6 +57,9 @@ class _MobileScannerCameraViewportState
         BarcodeFormat.ean8,
         BarcodeFormat.upcA,
         BarcodeFormat.upcE,
+        BarcodeFormat.code128,
+        BarcodeFormat.qrCode,
+        BarcodeFormat.dataMatrix,
       ],
     );
   }

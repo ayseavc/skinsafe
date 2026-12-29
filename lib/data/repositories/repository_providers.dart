@@ -5,6 +5,7 @@ import '../../domain/services/inci_parser.dart';
 import '../../domain/services/skin_analysis_engine.dart';
 import '../remote/open_beauty_facts_client.dart';
 import '../remote/supabase_product_data_source.dart';
+import 'cached_product_repository.dart';
 import 'ingredient_repository.dart';
 import 'product_repository.dart';
 import 'profile_repository.dart';
@@ -45,10 +46,15 @@ final openBeautyFactsClientProvider = Provider<OpenBeautyFactsClient>(
   (ref) => OpenBeautyFactsClient(parser: ref.watch(inciParserProvider)),
 );
 
+final cachedProductRepositoryProvider = Provider<ProductCacheStore>(
+  (ref) => const CachedProductRepository(),
+);
+
 final hybridProductLookupServiceProvider = Provider<HybridProductLookupService>(
   (ref) => HybridProductLookupService(
     localRepository: ref.watch(productRepositoryProvider),
     remoteCache: ref.watch(remoteProductCacheProvider),
     openBeautyFactsClient: ref.watch(openBeautyFactsClientProvider),
+    cachedProductRepository: ref.watch(cachedProductRepositoryProvider),
   ),
 );

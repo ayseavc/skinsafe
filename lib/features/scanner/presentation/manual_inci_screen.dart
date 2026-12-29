@@ -6,6 +6,7 @@ import '../../../data/repositories/repository_providers.dart';
 import '../../../domain/models/product.dart';
 import '../../../domain/models/scan_history_entry.dart';
 import '../../../domain/models/user_skin_profile.dart';
+import '../../../domain/services/barcode_payload_parser.dart';
 import '../../analysis/presentation/product_analysis_screen.dart';
 import '../../home/application/home_providers.dart';
 import '../../profile/application/profile_controller.dart';
@@ -71,13 +72,25 @@ class _ManualInciScreenState extends ConsumerState<ManualInciScreen> {
 
     final parser = ref.read(inciParserProvider);
     final engine = ref.read(skinAnalysisEngineProvider);
-    final dictionary = ref.read(ingredientRepositoryProvider).getAll();
+    final dictionaryRepo = ref.read(ingredientRepositoryProvider);
     final profile = await ref
         .read(userProfileProvider.future)
         .catchError((_) => UserSkinProfile.defaultProfile);
 
+    final rawBarcode = _barcodeController.text.trim();
+    final parsedBarcode = rawBarcode.isEmpty
+        ? null
+        : BarcodePayloadParser.parse(rawBarcode);
+    final normalizedBarcode = (parsedBarcode != null && parsedBarcode.isUsable)
+        ? parsedBarcode.primaryBarcode!
+        : rawBarcode;
+    final now = DateTime.now();
+    final cacheKey = normalizedBarcode.isNotEmpty
+        ? normalizedBarcode
+        : 'manual_${now.microsecondsSinceEpoch}';
+
     final product = Product(
-      barcode: _barcodeController.text.trim(),
+      barcode: normalizedBarcode,
       name: _nameController.text.trim().isEmpty
           ? 'Manuel Analiz Ürünü'
           : _nameController.text.trim(),
@@ -93,20 +106,29 @@ class _ManualInciScreenState extends ConsumerState<ManualInciScreen> {
     final result = engine.analyze(
       product: product,
       profile: profile,
-      dictionary: dictionary,
+      dictionary: dictionaryRepo.getAll(),
+      dictionaryIndex: dictionaryRepo.dictionaryIndex,
     );
+
+    await ref
+        .read(cachedProductRepositoryProvider)
+        .saveProduct(product, overrideKey: cacheKey);
+    if (normalizedBarcode.isNotEmpty) {
+      ref.read(productRepositoryProvider).addOrCacheProduct(product);
+    }
 
     await ref
         .read(scanHistoryRepositoryProvider)
         .addEntry(
           ScanHistoryEntry(
-            id: 'scan_${DateTime.now().microsecondsSinceEpoch}',
+            id: 'scan_${now.microsecondsSinceEpoch}',
             barcode: product.barcode,
             productName: product.name,
             brand: product.brand,
             compatibilityScore: result.compatibilityScore,
             verdict: result.verdict,
-            scannedAt: DateTime.now(),
+            scannedAt: now,
+            cacheKey: cacheKey,
           ),
         );
     ref.invalidate(scanHistoryProvider);

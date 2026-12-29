@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/repositories/repository_providers.dart';
 import '../../../domain/models/scan_history_entry.dart';
 import '../../../domain/models/user_skin_profile.dart';
+import '../../../domain/services/barcode_payload_parser.dart';
 import '../../analysis/presentation/product_analysis_screen.dart';
 import '../../home/application/home_providers.dart';
 import '../../profile/application/profile_controller.dart';
@@ -79,14 +80,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   }) async {
     if (_isProcessing || _isRouteOpen) return;
 
-    final cleaned = rawBarcode.trim();
-    if (cleaned.isEmpty || cleaned.length < 3) {
+    final parsed = BarcodePayloadParser.parse(rawBarcode);
+    if (parsed.kind == BarcodePayloadKind.invalid) {
       setState(() {
         _errorMessage = 'Lütfen geçerli bir barkod numarası gir.';
         _statusMessage = null;
       });
       return;
     }
+
+    if (parsed.isUnsupportedQr) {
+      setState(() {
+        _errorMessage =
+            'Bu bir ürün barkodu değil (web/metin QR). Lütfen ürünün çizgili '
+            'barkodunu okutun veya manuel/OCR analiz yapın.';
+        _statusMessage = null;
+      });
+      return;
+    }
+
+    final cleaned = parsed.primaryBarcode!;
 
     final now = DateTime.now();
     if (!bypassCooldown &&
@@ -110,6 +123,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       final lookup = await lookupService.lookupByBarcode(cleaned);
 
       if (!mounted) return;
+
+      if (lookup.isPartial && lookup.product != null) {
+        final partial = lookup.product!;
+        await _pushLockedRoute(
+          MaterialPageRoute<void>(
+            builder: (_) => ManualInciScreen(
+              initialBarcode: partial.barcode.isEmpty
+                  ? cleaned
+                  : partial.barcode,
+              initialName: partial.name,
+              initialBrand: partial.brand,
+              notFoundMessage:
+                  'Ürün bulundu (${partial.name}), ancak içerik listesi eksik. '
+                  'Aşağıdan INCI listesini yapıştırabilir veya ürün arkasının '
+                  'fotoğrafını çekebilirsin.',
+            ),
+          ),
+        );
+        return;
+      }
 
       if (!lookup.isFound || lookup.product == null) {
         await _pushLockedRoute(
@@ -151,6 +184,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               compatibilityScore: result.compatibilityScore,
               verdict: result.verdict,
               scannedAt: DateTime.now(),
+              cacheKey: product.barcode,
             ),
           );
       ref.invalidate(scanHistoryProvider);

@@ -3,12 +3,17 @@ enum ProductSource {
   localSeed,
   supabase,
   openBeautyFacts,
+  openProductsFacts,
+  openFoodFacts,
   manual;
 
   static ProductSource fromKey(String? key) {
     return switch (key?.trim().toLowerCase()) {
       'supabase' => ProductSource.supabase,
       'openbeautyfacts' || 'open_beauty_facts' => ProductSource.openBeautyFacts,
+      'openproductsfacts' ||
+      'open_products_facts' => ProductSource.openProductsFacts,
+      'openfoodfacts' || 'open_food_facts' => ProductSource.openFoodFacts,
       'manual' => ProductSource.manual,
       _ => ProductSource.localSeed,
     };
@@ -36,6 +41,10 @@ class Product {
   final List<String> ingredientNames;
   final String? imageUrl;
   final ProductSource source;
+
+  /// Ürünün analiz edilebilir ham veya ayrıştırılmış içerik verisi olup olmadığı.
+  bool get hasIngredients =>
+      rawIngredientsText.trim().isNotEmpty || ingredientNames.isNotEmpty;
 
   /// Yalnızca geçerli `https://` şemalı görsel URL'lerini kabul eder.
   static String? sanitizeImageUrl(String? rawUrl) {
