@@ -1,16 +1,67 @@
 import '../models/ingredient.dart';
 
+/// Güvenlik sınırlamalarıyla birlikte ayrıştırılmış INCI sonucu.
+class InciParseResult {
+  const InciParseResult({
+    required this.ingredients,
+    this.wasTextTruncated = false,
+    this.wasItemCountCapped = false,
+  });
+
+  final List<String> ingredients;
+  final bool wasTextTruncated;
+  final bool wasItemCountCapped;
+
+  bool get wasTruncated => wasTextTruncated || wasItemCountCapped;
+}
+
+/// Değişmez ve önbelleklenebilir INCI sözlük eşleştirme indeksi.
+class InciDictionaryIndex {
+  InciDictionaryIndex(Map<String, Ingredient> lookupMap)
+    : lookupMap = Map<String, Ingredient>.unmodifiable(lookupMap);
+
+  final Map<String, Ingredient> lookupMap;
+
+  Ingredient? lookup(String candidate) => lookupMap[candidate];
+}
+
+class _CachedIndexEntry {
+  const _CachedIndexEntry({
+    required this.dictionary,
+    required this.length,
+    required this.index,
+  });
+
+  final List<Ingredient> dictionary;
+  final int length;
+  final InciDictionaryIndex index;
+}
+
 /// INCI ayrıştırma ve sözlük eşleştirme sonucu.
 class InciMatchResult {
-  const InciMatchResult({required this.matched, required this.unknown});
+  const InciMatchResult({
+    required this.matched,
+    required this.unknown,
+    this.matchedPositions = const <String, int>{},
+  });
 
   final List<Ingredient> matched;
   final List<String> unknown;
+  final Map<String, int> matchedPositions;
 }
 
 /// Kozmetik ürün içerik (INCI) metinlerini temizleyen ve sözlükle eşleştiren servis.
 class InciParser {
   const InciParser();
+
+  /// Ham INCI metni için güvenlik üst sınırı (karakter).
+  static const int maxRawTextLength = 5000;
+
+  /// Ayrıştırılan maksimum benzersiz bileşen sayısı.
+  static const int maxIngredientCount = 150;
+
+  static const int _maxCachedDictionaries = 8;
+  static final List<_CachedIndexEntry> _indexCache = <_CachedIndexEntry>[];
 
   static final RegExp _leadingHeaderPattern = RegExp(
     r'^\s*(?:'
@@ -23,7 +74,7 @@ class InciParser {
   );
 
   static final RegExp _separatorPattern = RegExp(
-    r'(?<!\d),(?!\d)|[;\n\r•·●▪|]+',
+    r'(?<!\d),|,(?!\d)|[;\n\r•·●▪|]+',
   );
 
   static final RegExp _percentagePattern = RegExp(r'\s*\d+(?:[.,]\d+)?\s*%');
@@ -37,16 +88,37 @@ class InciParser {
   );
 
   /// Ham INCI metnini temizlenmiş içerik isimleri listesine böler.
-  List<String> parse(String rawText) {
-    var cleaned = rawText.trim();
-    if (cleaned.isEmpty) return const <String>[];
+  List<String> parse(String rawText) => parseDetailed(rawText).ingredients;
+
+  /// Ham INCI metnini güvenlik üst sınırlarıyla birlikte ayrıştırır.
+  InciParseResult parseDetailed(String rawText) {
+    var working = rawText.trim();
+    if (working.isEmpty) {
+      return const InciParseResult(ingredients: <String>[]);
+    }
+
+    var wasTextTruncated = false;
+    if (working.length > maxRawTextLength) {
+      wasTextTruncated = true;
+      var cutIndex = maxRawTextLength;
+      final searchStart = maxRawTextLength - 100;
+      for (var i = maxRawTextLength - 1; i >= searchStart; i--) {
+        final ch = working[i];
+        if (ch == ',' || ch == ';' || ch == '\n' || ch == '\r') {
+          cutIndex = i;
+          break;
+        }
+      }
+      working = working.substring(0, cutIndex).trim();
+    }
 
     // Başta bulunan "Ingredients:", "İçindekiler:", "Ingredients / İçindekiler:" vb. etiketleri temizle.
-    cleaned = _stripLeadingHeaders(cleaned);
+    working = _stripLeadingHeaders(working);
 
-    final parts = cleaned.split(_separatorPattern);
+    final parts = working.split(_separatorPattern);
     final results = <String>[];
     final seenNormalized = <String>{};
+    var wasItemCountCapped = false;
 
     for (final rawPart in parts) {
       final item = _balanceAndTrim(rawPart);
@@ -59,10 +131,19 @@ class InciParser {
       final normalized = normalize(item);
       if (normalized.isEmpty || !seenNormalized.add(normalized)) continue;
 
+      if (results.length >= maxIngredientCount) {
+        wasItemCountCapped = true;
+        break;
+      }
+
       results.add(item);
     }
 
-    return results;
+    return InciParseResult(
+      ingredients: results,
+      wasTextTruncated: wasTextTruncated,
+      wasItemCountCapped: wasItemCountCapped,
+    );
   }
 
   String _stripLeadingHeaders(String input) {
@@ -198,13 +279,22 @@ class InciParser {
     return candidates.toList();
   }
 
-  /// Verilen içerik isimlerini sözlükteki `Ingredient` nesneleriyle eşleştirir.
-  InciMatchResult matchIngredients(
-    List<String> rawNames,
-    List<Ingredient> dictionary,
-  ) {
-    final lookupMap = <String, Ingredient>{};
+  /// Verilen sözlük için önbelleklenmiş ve değişmez bir eşleştirme indeksi döner.
+  InciDictionaryIndex buildDictionaryIndex(List<Ingredient> dictionary) {
+    for (var i = 0; i < _indexCache.length; i++) {
+      final entry = _indexCache[i];
+      if (identical(entry.dictionary, dictionary) &&
+          entry.length == dictionary.length) {
+        if (i != 0) {
+          _indexCache
+            ..removeAt(i)
+            ..insert(0, entry);
+        }
+        return entry.index;
+      }
+    }
 
+    final lookupMap = <String, Ingredient>{};
     for (final ingredient in dictionary) {
       for (final key in buildLookupCandidates(ingredient.inciName)) {
         lookupMap.putIfAbsent(key, () => ingredient);
@@ -219,15 +309,40 @@ class InciParser {
       }
     }
 
+    final builtIndex = InciDictionaryIndex(lookupMap);
+    _indexCache.insert(
+      0,
+      _CachedIndexEntry(
+        dictionary: dictionary,
+        length: dictionary.length,
+        index: builtIndex,
+      ),
+    );
+    if (_indexCache.length > _maxCachedDictionaries) {
+      _indexCache.removeLast();
+    }
+    return builtIndex;
+  }
+
+  /// Verilen içerik isimlerini sözlükteki `Ingredient` nesneleriyle eşleştirir.
+  InciMatchResult matchIngredients(
+    List<String> rawNames,
+    List<Ingredient> dictionary, {
+    InciDictionaryIndex? index,
+  }) {
+    final resolvedIndex = index ?? buildDictionaryIndex(dictionary);
+
     final matched = <Ingredient>[];
     final matchedIds = <String>{};
+    final matchedPositions = <String, int>{};
     final unknown = <String>[];
     final unknownSeen = <String>{};
 
-    for (final rawName in rawNames) {
+    for (var position = 0; position < rawNames.length; position++) {
+      final rawName = rawNames[position];
       Ingredient? found;
       for (final candidate in buildLookupCandidates(rawName)) {
-        final hit = lookupMap[candidate];
+        final hit = resolvedIndex.lookup(candidate);
         if (hit != null) {
           found = hit;
           break;
@@ -237,6 +352,7 @@ class InciParser {
       if (found != null) {
         if (matchedIds.add(found.id)) {
           matched.add(found);
+          matchedPositions[found.id] = position;
         }
       } else {
         final norm = normalize(rawName);
@@ -246,6 +362,10 @@ class InciParser {
       }
     }
 
-    return InciMatchResult(matched: matched, unknown: unknown);
+    return InciMatchResult(
+      matched: matched,
+      unknown: unknown,
+      matchedPositions: matchedPositions,
+    );
   }
 }

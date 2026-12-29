@@ -67,7 +67,7 @@ class OpenBeautyFactsClient {
           _firstNonEmpty([rawProduct['categories']])?.split(',').first.trim() ??
           'Genel';
 
-      final imageUrl = _firstNonEmpty([
+      final imageUrl = _firstValidHttpsUrl([
         rawProduct['image_front_url'],
         rawProduct['image_url'],
       ]);
@@ -95,6 +95,16 @@ class OpenBeautyFactsClient {
     } catch (_) {
       return null;
     }
+  }
+
+  String? _firstValidHttpsUrl(List<dynamic> candidates) {
+    for (final item in candidates) {
+      if (item is String) {
+        final sanitized = Product.sanitizeImageUrl(item);
+        if (sanitized != null) return sanitized;
+      }
+    }
+    return null;
   }
 
   String? _firstNonEmpty(List<dynamic> candidates) {

@@ -133,5 +133,43 @@ void main() {
     test('handles empty or whitespace-only text', () {
       expect(parser.parse('   \n  '), isEmpty);
     });
+
+    test('caps excessively long INCI text and ingredient counts safely', () {
+      final items = List<String>.generate(
+        220,
+        (i) => 'SyntheticIngredientName${i}_${'X' * 40}',
+      );
+      final hugeText = items.join(', ');
+      expect(hugeText.length, greaterThan(10000));
+
+      final detailed = parser.parseDetailed(hugeText);
+      expect(detailed.wasTruncated, isTrue);
+      expect(detailed.wasTextTruncated, isTrue);
+      expect(
+        detailed.ingredients.length,
+        lessThanOrEqualTo(InciParser.maxIngredientCount),
+      );
+
+      final shortMany = List<String>.generate(200, (i) => 'Ing$i').join(', ');
+      expect(shortMany.length, lessThan(InciParser.maxRawTextLength));
+      final capped = parser.parseDetailed(shortMany);
+      expect(capped.wasTextTruncated, isFalse);
+      expect(capped.wasItemCountCapped, isTrue);
+      expect(capped.ingredients.length, InciParser.maxIngredientCount);
+      expect(parser.parse(shortMany).length, InciParser.maxIngredientCount);
+    });
+
+    test('memoizes dictionary index for repeated calls with same list', () {
+      final first = parser.buildDictionaryIndex(sampleDictionary);
+      final second = parser.buildDictionaryIndex(sampleDictionary);
+      expect(identical(first, second), isTrue);
+
+      final matched = parser.matchIngredients(
+        const ['Aqua', 'Mystery', 'Parfum'],
+        sampleDictionary,
+        index: first,
+      );
+      expect(matched.matchedPositions, {'aqua': 0, 'parfum': 2});
+    });
   });
 }

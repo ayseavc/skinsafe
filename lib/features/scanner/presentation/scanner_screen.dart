@@ -41,6 +41,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   final TextEditingController _barcodeController = TextEditingController();
   bool _torchEnabled = false;
   bool _isProcessing = false;
+  bool _isRouteOpen = false;
   String? _statusMessage;
   String? _errorMessage;
   String? _lastScannedBarcode;
@@ -52,10 +53,32 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     super.dispose();
   }
 
+  Future<void> _pushLockedRoute(Route<void> route) async {
+    if (_isRouteOpen) return;
+    setState(() {
+      _isRouteOpen = true;
+      _isProcessing = false;
+      _statusMessage = null;
+    });
+    try {
+      await Navigator.of(context).push(route);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRouteOpen = false;
+          _lastScannedBarcode = null;
+          _lastScanTime = null;
+        });
+      }
+    }
+  }
+
   Future<void> _handleBarcode(
     String rawBarcode, {
     bool bypassCooldown = false,
   }) async {
+    if (_isProcessing || _isRouteOpen) return;
+
     final cleaned = rawBarcode.trim();
     if (cleaned.isEmpty || cleaned.length < 3) {
       setState(() {
@@ -64,8 +87,6 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       });
       return;
     }
-
-    if (_isProcessing) return;
 
     final now = DateTime.now();
     if (!bypassCooldown &&
@@ -91,11 +112,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (!mounted) return;
 
       if (!lookup.isFound || lookup.product == null) {
-        setState(() {
-          _isProcessing = false;
-          _statusMessage = null;
-        });
-        await Navigator.of(context).push(
+        await _pushLockedRoute(
           MaterialPageRoute<void>(
             builder: (_) => ManualInciScreen(
               initialBarcode: cleaned,
@@ -113,10 +130,15 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       final profile = await ref
           .read(userProfileProvider.future)
           .catchError((_) => UserSkinProfile.defaultProfile);
-      final dictionary = ref.read(ingredientRepositoryProvider).getAll();
+      final dictionaryRepo = ref.read(ingredientRepositoryProvider);
       final result = ref
           .read(skinAnalysisEngineProvider)
-          .analyze(product: product, profile: profile, dictionary: dictionary);
+          .analyze(
+            product: product,
+            profile: profile,
+            dictionary: dictionaryRepo.getAll(),
+            dictionaryIndex: dictionaryRepo.dictionaryIndex,
+          );
 
       await ref
           .read(scanHistoryRepositoryProvider)
@@ -134,12 +156,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       ref.invalidate(scanHistoryProvider);
 
       if (!mounted) return;
-      setState(() {
-        _isProcessing = false;
-        _statusMessage = null;
-      });
-
-      await Navigator.of(context).push(
+      await _pushLockedRoute(
         MaterialPageRoute<void>(
           builder: (_) => ProductAnalysisScreen(result: result),
         ),
@@ -161,7 +178,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     final activeTab = ref.watch(navigationTabProvider);
     final cameraBuilder = ref.watch(scannerCameraBuilderProvider);
     final textTheme = Theme.of(context).textTheme;
-    final isScannerActive = activeTab == 1 && !_isProcessing;
+    final isBusy = _isProcessing || _isRouteOpen;
+    final isScannerActive = activeTab == 1 && !isBusy;
 
     return Scaffold(
       appBar: AppBar(
@@ -317,7 +335,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                         ),
                         const SizedBox(width: 8),
                         ElevatedButton(
-                          onPressed: _isProcessing
+                          onPressed: isBusy
                               ? null
                               : () => _handleBarcode(
                                   _barcodeController.text,
@@ -342,7 +360,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                               size: 16,
                               color: AppColors.primarySageDark,
                             ),
-                            onPressed: _isProcessing
+                            onPressed: isBusy
                                 ? null
                                 : () {
                                     _barcodeController.text = sample.barcode;
@@ -362,10 +380,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
             // Doğrudan Manuel INCI Yapıştırma
             OutlinedButton.icon(
-              onPressed: _isProcessing
+              onPressed: isBusy
                   ? null
                   : () {
-                      Navigator.of(context).push(
+                      _pushLockedRoute(
                         MaterialPageRoute<void>(
                           builder: (_) => ManualInciScreen(
                             initialBarcode: _barcodeController.text.trim(),

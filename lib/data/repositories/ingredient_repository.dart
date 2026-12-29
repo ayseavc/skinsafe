@@ -9,38 +9,30 @@ class IngredientRepository {
     : _ingredients = List<Ingredient>.unmodifiable(
         ingredients ?? kSeedIngredients,
       ),
-      _parser = parser ?? const InciParser() {
-    for (final ingredient in _ingredients) {
-      _byId[ingredient.id] = ingredient;
-      for (final candidate in _parser.buildLookupCandidates(
-        ingredient.inciName,
-      )) {
-        _byNormalizedName.putIfAbsent(candidate, () => ingredient);
-      }
-      _byNormalizedName.putIfAbsent(
-        _parser.normalize(ingredient.turkishName),
-        () => ingredient,
-      );
-      for (final alias in ingredient.aliases) {
-        for (final candidate in _parser.buildLookupCandidates(alias)) {
-          _byNormalizedName.putIfAbsent(candidate, () => ingredient);
-        }
-      }
-    }
-  }
+      _parser = parser ?? const InciParser();
 
   final List<Ingredient> _ingredients;
   final InciParser _parser;
-  final Map<String, Ingredient> _byId = {};
-  final Map<String, Ingredient> _byNormalizedName = {};
+  Map<String, Ingredient>? _byIdCache;
+  InciDictionaryIndex? _dictionaryIndexCache;
+
+  Map<String, Ingredient> get _byId =>
+      _byIdCache ??= Map<String, Ingredient>.unmodifiable({
+        for (final ingredient in _ingredients) ingredient.id: ingredient,
+      });
+
+  /// Sözlük için tembel (lazy) önbelleklenmiş eşleştirme indeksi.
+  InciDictionaryIndex get dictionaryIndex =>
+      _dictionaryIndexCache ??= _parser.buildDictionaryIndex(_ingredients);
 
   List<Ingredient> getAll() => _ingredients;
 
   Ingredient? getById(String id) => _byId[id];
 
   Ingredient? findByInciOrAlias(String query) {
+    final index = dictionaryIndex;
     for (final candidate in _parser.buildLookupCandidates(query)) {
-      final hit = _byNormalizedName[candidate];
+      final hit = index.lookup(candidate);
       if (hit != null) return hit;
     }
     return null;

@@ -48,6 +48,7 @@ void main() {
     required OpenBeautyFactsClient obfClient,
     RemoteProductCache? remoteCache,
     ValueChanged<ValueChanged<String>>? onCameraMounted,
+    ValueChanged<bool>? onActiveChanged,
     Widget? cameraOverride,
   }) {
     return ProviderScope(
@@ -64,6 +65,7 @@ void main() {
           active,
         ) {
           onCameraMounted?.call(onBarcodeDetected);
+          onActiveChanged?.call(active);
           return cameraOverride ??
               const Center(child: Text('Sahte Kamera Önizleme'));
         }),
@@ -283,6 +285,74 @@ void main() {
       expect(find.text('Ürün Analizi'), findsOneWidget);
       expect(find.text('Hydra Boost Nemlendirici Jel'), findsOneWidget);
     });
+
+    testWidgets(
+      'locks camera route while analysis screen is open and resumes after back navigation',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var obfCalls = 0;
+        bool? lastActiveState;
+        ValueChanged<String>? triggerScan;
+        final mockObf = OpenBeautyFactsClient(
+          httpClient: MockClient((request) async {
+            obfCalls++;
+            final isSecond = request.url.path.contains('7770001112223');
+            return http.Response(
+              jsonEncode({
+                'status': 1,
+                'product': {
+                  'product_name': isSecond ? 'Second Serum' : 'First Serum',
+                  'brands': 'LockTestLab',
+                  'ingredients_text': 'Aqua, Glycerin',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }),
+        );
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: mockObf,
+            onCameraMounted: (cb) => triggerScan = cb,
+            onActiveChanged: (active) => lastActiveState = active,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lastActiveState, isTrue);
+
+        // İlk barkod -> analiz ekranı açılır ve kamera kilitlenir.
+        triggerScan!('6660001112223');
+        await tester.pumpAndSettle();
+        expect(obfCalls, 1);
+        expect(lastActiveState, isFalse);
+        expect(find.text('First Serum'), findsOneWidget);
+
+        // Analiz ekranı açıkken 2.5 sn üstü sonra aynı ve farklı barkod tetiklenirse yoksayılmalı.
+        await tester.pump(const Duration(seconds: 3));
+        triggerScan!('6660001112223');
+        triggerScan!('7770001112223');
+        await tester.pumpAndSettle();
+        expect(obfCalls, 1);
+        expect(find.text('First Serum'), findsOneWidget);
+        expect(find.text('Second Serum'), findsNothing);
+
+        // Geri dönüldüğünde tarama tekrar aktifleşmeli.
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(lastActiveState, isTrue);
+
+        // Yeni barkod taraması çalışmalı ve ikinci analiz ekranını açmalı.
+        triggerScan!('7770001112223');
+        await tester.pumpAndSettle();
+        expect(obfCalls, 2);
+        expect(find.text('Second Serum'), findsOneWidget);
+      },
+    );
   });
 }
 
