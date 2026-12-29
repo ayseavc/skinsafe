@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skinsafe/app/app_shell.dart';
+import 'package:skinsafe/app/skinsafe_app.dart';
 import 'package:skinsafe/core/theme/app_theme.dart';
 import 'package:skinsafe/data/remote/open_beauty_facts_client.dart';
 import 'package:skinsafe/data/remote/supabase_product_data_source.dart';
@@ -351,6 +352,189 @@ void main() {
         await tester.pumpAndSettle();
         expect(obfCalls, 2);
         expect(find.text('Second Serum'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'shows clear Turkish message on unsupported QR without swallowing silently',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        ValueChanged<String>? triggerScan;
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: OpenBeautyFactsClient(
+              httpClient: MockClient((_) async => http.Response('{}', 404)),
+            ),
+            onCameraMounted: (cb) => triggerScan = cb,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        triggerScan!('https://example.com/campaign');
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Bu bir ürün barkodu değil'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'redirects partial API response (empty ingredients) to pre-filled ManualInciScreen',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        ValueChanged<String>? triggerScan;
+        final mockObf = OpenBeautyFactsClient(
+          httpClient: MockClient((request) async {
+            if (request.url.host == 'world.openbeautyfacts.org') {
+              return http.Response(
+                jsonEncode({
+                  'status': 1,
+                  'product': {
+                    'product_name': 'Kısmi API Kremi',
+                    'brands': 'PartialBrand',
+                    'ingredients_text': '',
+                  },
+                }),
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'},
+              );
+            }
+            return http.Response('{}', 404);
+          }),
+        );
+
+        await tester.pumpWidget(
+          buildScannerApp(
+            obfClient: mockObf,
+            onCameraMounted: (cb) => triggerScan = cb,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        triggerScan!('4008889990001');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manuel İçerik Analizi'), findsOneWidget);
+        expect(find.textContaining('içerik listesi eksik'), findsOneWidget);
+        expect(find.text('Kısmi API Kremi'), findsOneWidget);
+        expect(find.text('PartialBrand'), findsOneWidget);
+        expect(find.text('4008889990001'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'reopens barcode-less manual scan from HomeScreen history and serves barcoded manual scan offline',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        ValueChanged<String>? triggerScan;
+        var networkShouldThrow = false;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              remoteProductCacheProvider.overrideWithValue(_EmptyRemoteCache()),
+              openBeautyFactsClientProvider.overrideWithValue(
+                OpenBeautyFactsClient(
+                  httpClient: MockClient((_) async {
+                    if (networkShouldThrow) {
+                      throw Exception('Offline');
+                    }
+                    return http.Response('{}', 404);
+                  }),
+                ),
+              ),
+              scannerCameraBuilderProvider.overrideWithValue((
+                context,
+                onBarcodeDetected,
+                torchEnabled,
+                active,
+              ) {
+                triggerScan = onBarcodeDetected;
+                return const Center(child: Text('Sahte Kamera Önizleme'));
+              }),
+            ],
+            child: const SkinSafeApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) Tara sekmesinden barkodsuz manuel analiz kaydet
+        await tester.tap(find.text('Barkod Tara'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Barkodsuz Manuel INCI Analizi'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Barkodsuz Manuel INCI Analizi'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'Barkodsuz Test Serumu',
+        );
+        await tester.enterText(find.byType(TextField).last, 'Aqua, Glycerin');
+        await tester.scrollUntilVisible(
+          find.text('İçeriği Analiz Et'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('İçeriği Analiz Et'));
+        await tester.pumpAndSettle();
+        expect(find.text('Barkodsuz Test Serumu'), findsOneWidget);
+
+        // Ana Sayfa'ya dön ve son taramadan tekrar aç
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ana Sayfa').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Barkodsuz Test Serumu'));
+        await tester.pumpAndSettle();
+        expect(find.text('Ürün Analizi'), findsOneWidget);
+        expect(find.text('Barkodsuz Test Serumu'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // 2) Barkodlu manuel analiz kaydet -> ağ hata veriyorken tekrar tarat -> önbellekten açılmalı
+        await tester.tap(find.text('Tara').last);
+        await tester.pumpAndSettle();
+        triggerScan!('4007776665554');
+        await tester.pumpAndSettle();
+        expect(find.text('Manuel İçerik Analizi'), findsOneWidget);
+
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'Offline Önbellek Kremi',
+        );
+        await tester.enterText(find.byType(TextField).last, 'Aqua, Glycerin');
+        await tester.scrollUntilVisible(
+          find.text('İçeriği Analiz Et'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('İçeriği Analiz Et'));
+        await tester.pumpAndSettle();
+        expect(find.text('Offline Önbellek Kremi'), findsOneWidget);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        networkShouldThrow = true;
+
+        triggerScan!('4007776665554');
+        await tester.pumpAndSettle();
+        expect(find.text('Ürün Analizi'), findsOneWidget);
+        expect(find.text('Offline Önbellek Kremi'), findsOneWidget);
       },
     );
   });

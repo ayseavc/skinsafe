@@ -10,6 +10,7 @@ class ScanHistoryEntry {
     required this.compatibilityScore,
     required this.verdict,
     required this.scannedAt,
+    this.cacheKey,
   });
 
   final String id;
@@ -19,6 +20,7 @@ class ScanHistoryEntry {
   final int compatibilityScore;
   final CompatibilityVerdict verdict;
   final DateTime scannedAt;
+  final String? cacheKey;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -28,6 +30,7 @@ class ScanHistoryEntry {
     'compatibilityScore': compatibilityScore,
     'verdict': verdict.name,
     'scannedAt': scannedAt.toIso8601String(),
+    if (cacheKey != null) 'cacheKey': cacheKey,
   };
 
   factory ScanHistoryEntry.fromJson(Map<String, dynamic> json) {
@@ -39,6 +42,7 @@ class ScanHistoryEntry {
       compatibilityScore: (json['compatibilityScore'] as num).toInt(),
       verdict: CompatibilityVerdict.fromKey(json['verdict'] as String?),
       scannedAt: DateTime.parse(json['scannedAt'] as String),
+      cacheKey: json['cacheKey'] as String?,
     );
   }
 }

@@ -256,10 +256,25 @@ class HomeScreen extends ConsumerWidget {
                     for (final entry in visible) ...[
                       _RecentScanCard(
                         entry: entry,
-                        onTap: () {
-                          final product = ref
+                        onTap: () async {
+                          final lookupKey =
+                              (entry.cacheKey != null &&
+                                  entry.cacheKey!.trim().isNotEmpty)
+                              ? entry.cacheKey!.trim()
+                              : entry.barcode;
+                          final cachedRepo = ref.read(
+                            cachedProductRepositoryProvider,
+                          );
+                          var product = await cachedRepo.findByBarcode(
+                            lookupKey,
+                          );
+                          product ??= entry.barcode.trim().isEmpty
+                              ? null
+                              : await cachedRepo.findByBarcode(entry.barcode);
+                          product ??= ref
                               .read(productRepositoryProvider)
                               .findByBarcode(entry.barcode);
+                          if (!context.mounted) return;
                           if (product == null) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -271,14 +286,16 @@ class HomeScreen extends ConsumerWidget {
                             );
                             return;
                           }
+                          final dictionaryRepo = ref.read(
+                            ingredientRepositoryProvider,
+                          );
                           final analysis = ref
                               .read(skinAnalysisEngineProvider)
                               .analyze(
                                 product: product,
                                 profile: profile,
-                                dictionary: ref
-                                    .read(ingredientRepositoryProvider)
-                                    .getAll(),
+                                dictionary: dictionaryRepo.getAll(),
+                                dictionaryIndex: dictionaryRepo.dictionaryIndex,
                               );
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
