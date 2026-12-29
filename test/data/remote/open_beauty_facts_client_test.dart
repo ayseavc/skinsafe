@@ -132,5 +132,54 @@ void main() {
         expect(badJson, isNull);
       },
     );
+
+    test('rejects non-https and malformed image URLs and prefers valid https fallback', () async {
+      for (final unsafeUrl in [
+        'http://images.example.com/insecure.jpg',
+        'javascript:alert(1)',
+        'data:image/png;base64,abc',
+        'not-a-valid-url',
+        'https://',
+      ]) {
+        final client = OpenBeautyFactsClient(
+          httpClient: MockClient((_) async {
+            return http.Response(
+              jsonEncode({
+                'status': 1,
+                'product': {
+                  'product_name': 'URL Safety Cream',
+                  'image_front_url': unsafeUrl,
+                  'ingredients_text': 'Aqua',
+                },
+              }),
+              200,
+            );
+          }),
+        );
+        final product = await client.fetchProductByBarcode('555');
+        expect(product, isNotNull);
+        expect(product!.imageUrl, isNull, reason: 'Failed for $unsafeUrl');
+      }
+
+      final fallbackClient = OpenBeautyFactsClient(
+        httpClient: MockClient((_) async {
+          return http.Response(
+            jsonEncode({
+              'status': 1,
+              'product': {
+                'product_name': 'Fallback Cream',
+                'image_front_url': 'http://insecure.example.com/a.jpg',
+                'image_url': 'https://secure.example.com/b.jpg',
+                'ingredients_text': 'Aqua',
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      final fallbackProduct = await fallbackClient.fetchProductByBarcode('556');
+      expect(fallbackProduct!.imageUrl, 'https://secure.example.com/b.jpg');
+      expect(Product.sanitizeImageUrl('http://evil.example.com/x.png'), isNull);
+    });
   });
 }

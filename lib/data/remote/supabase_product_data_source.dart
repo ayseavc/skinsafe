@@ -44,7 +44,7 @@ class SupabaseProductDataSource implements RemoteProductCache {
         category: row['category'] as String? ?? 'Genel',
         rawIngredientsText: rawText,
         ingredientNames: _parser.parse(rawText),
-        imageUrl: row['image_url'] as String?,
+        imageUrl: Product.sanitizeImageUrl(row['image_url'] as String?),
         source: ProductSource.supabase,
       );
     } catch (_) {

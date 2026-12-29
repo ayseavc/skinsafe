@@ -37,6 +37,19 @@ class Product {
   final String? imageUrl;
   final ProductSource source;
 
+  /// Yalnızca geçerli `https://` şemalı görsel URL'lerini kabul eder.
+  static String? sanitizeImageUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.trim().isEmpty) {
+      return null;
+    }
+    return uri.toString();
+  }
+
   Product copyWith({
     String? barcode,
     String? name,
@@ -81,7 +94,7 @@ class Product {
       ingredientNames: rawNames is List
           ? rawNames.map((e) => e.toString()).toList()
           : <String>[],
-      imageUrl: json['imageUrl'] as String?,
+      imageUrl: Product.sanitizeImageUrl(json['imageUrl'] as String?),
       source: ProductSource.fromKey(json['source'] as String?),
     );
   }

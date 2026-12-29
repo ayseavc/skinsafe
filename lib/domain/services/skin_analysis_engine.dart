@@ -26,12 +26,17 @@ class SkinAnalysisEngine {
     required Product product,
     required UserSkinProfile profile,
     required List<Ingredient> dictionary,
+    InciDictionaryIndex? dictionaryIndex,
   }) {
     final parsedNames = product.rawIngredientsText.trim().isNotEmpty
         ? _parser.parse(product.rawIngredientsText)
         : product.ingredientNames;
 
-    final matchResult = _parser.matchIngredients(parsedNames, dictionary);
+    final matchResult = _parser.matchIngredients(
+      parsedNames,
+      dictionary,
+      index: dictionaryIndex,
+    );
 
     // Hiç geçerli içerik ayrıştırılamadıysa sahte "100 / Uygun" dönme.
     if (matchResult.matched.isEmpty && matchResult.unknown.isEmpty) {
