@@ -412,6 +412,10 @@ class _RecentScanCard extends StatelessWidget {
         AppColors.risky,
         AppColors.riskySurface,
       ),
+      CompatibilityVerdict.insufficientData => (
+        AppColors.textSecondary,
+        AppColors.softSageSurface,
+      ),
     };
 
     return Card(
@@ -431,7 +435,9 @@ class _RecentScanCard extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  '${entry.compatibilityScore}',
+                  entry.verdict == CompatibilityVerdict.insufficientData
+                      ? '—'
+                      : '${entry.compatibilityScore}',
                   style: textTheme.titleMedium?.copyWith(color: color),
                 ),
               ),

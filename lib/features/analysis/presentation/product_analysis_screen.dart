@@ -7,6 +7,7 @@ import '../../../domain/models/analysis_result.dart';
 import '../../../domain/models/product.dart';
 import '../../../domain/models/tracked_product.dart';
 import '../../expiry/application/tracked_products_controller.dart';
+import '../../scanner/presentation/manual_inci_screen.dart';
 import 'ingredient_analysis_screen.dart';
 
 /// Bir ürünün kişiselleştirilmiş cilt uyumluluk analizini gösteren ekran.
@@ -27,6 +28,10 @@ class ProductAnalysisScreen extends ConsumerWidget {
       CompatibilityVerdict.uygunDegil => (
         AppColors.risky,
         AppColors.riskySurface,
+      ),
+      CompatibilityVerdict.insufficientData => (
+        AppColors.textSecondary,
+        AppColors.softSageSurface,
       ),
     };
 
@@ -85,105 +90,207 @@ class ProductAnalysisScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Cilt Uyumluluk Skoru Kartı
-            Card(
-              color: verdictSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: verdictColor.withValues(alpha: 0.3)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      width: 112,
-                      height: 112,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          CircularProgressIndicator(
-                            value: result.compatibilityScore / 100.0,
-                            strokeWidth: 10,
-                            backgroundColor: AppColors.surfaceWhite,
-                            color: verdictColor,
-                            strokeCap: StrokeCap.round,
-                          ),
-                          Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${result.compatibilityScore}',
-                                  style: textTheme.displaySmall?.copyWith(
-                                    color: verdictColor,
-                                  ),
-                                ),
-                                Text('/ 100', style: textTheme.bodySmall),
-                              ],
+            // Cilt Uyumluluk Skoru veya Boş İçerik Kartı
+            if (result.hasNoIngredients) ...[
+              Card(
+                color: AppColors.softSageSurface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: AppColors.borderSage),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 44,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'İçerik Verisi Eksik',
+                        style: textTheme.headlineSmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        result.summaryRecommendationTr,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textPrimary,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ManualInciScreen(
+                                initialName: result.product.name,
+                                initialBrand: result.product.brand,
+                                initialBarcode: result.product.barcode,
+                              ),
                             ),
-                          ),
-                        ],
+                          );
+                        },
+                        icon: const Icon(Icons.edit_note_rounded),
+                        label: const Text('İçerik Listesini Manuel Gir'),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Cilt Uyumluluk Skoru',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: verdictColor,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        result.verdict.labelTr,
-                        style: textTheme.labelLarge?.copyWith(
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _QuickCountPill(
-                          label: 'Güvenli',
-                          count: result.safeIngredients.length,
-                          color: AppColors.safe,
-                        ),
-                        _QuickCountPill(
-                          label: 'Dikkat',
-                          count: result.cautionIngredients.length,
-                          color: AppColors.caution,
-                        ),
-                        _QuickCountPill(
-                          label: 'Riskli',
-                          count: result.riskyIngredients.length,
-                          color: AppColors.risky,
-                        ),
-                        if (result.unknownIngredients.isNotEmpty)
-                          _QuickCountPill(
-                            label: 'Bilinmeyen',
-                            count: result.unknownIngredients.length,
-                            color: AppColors.textSecondary,
-                          ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
+            ] else ...[
+              Card(
+                color: verdictSurface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: verdictColor.withValues(alpha: 0.3)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: 112,
+                        height: 112,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CircularProgressIndicator(
+                              value: result.compatibilityScore / 100.0,
+                              strokeWidth: 10,
+                              backgroundColor: AppColors.surfaceWhite,
+                              color: verdictColor,
+                              strokeCap: StrokeCap.round,
+                            ),
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${result.compatibilityScore}',
+                                    style: textTheme.displaySmall?.copyWith(
+                                      color: verdictColor,
+                                    ),
+                                  ),
+                                  Text('/ 100', style: textTheme.bodySmall),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Cilt Uyumluluk Skoru',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: verdictColor,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          result.isLowCoverage
+                              ? 'Kısmi Analiz (%${result.coveragePercent} tanındı)'
+                              : result.verdict.labelTr,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '%${result.coveragePercent} içerik tanındı '
+                        '(${result.recognizedCount}/${result.totalIngredientCount})',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          _QuickCountPill(
+                            label: 'Güvenli',
+                            count: result.safeIngredients.length,
+                            color: AppColors.safe,
+                          ),
+                          _QuickCountPill(
+                            label: 'Dikkat',
+                            count: result.cautionIngredients.length,
+                            color: AppColors.caution,
+                          ),
+                          _QuickCountPill(
+                            label: 'Riskli',
+                            count:
+                                result.riskyIngredients.length +
+                                result.allergenMatchedUnknowns.length,
+                            color: AppColors.risky,
+                          ),
+                          if (result.unknownIngredients.isNotEmpty)
+                            _QuickCountPill(
+                              label: 'Bilinmeyen',
+                              count: result.unknownIngredients.length,
+                              color: AppColors.textSecondary,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              if (result.isLowCoverage) ...[
+                Card(
+                  color: AppColors.cautionSurface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: AppColors.caution.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          color: AppColors.caution,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Düşük İçerik Kapsamı: İçeriklerin %50\'sinden azı '
+                            'sözlükte bulunduğu için bu skor üst sınıra çekildi '
+                            've kısmi analiz olarak işaretlendi.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ],
 
             // Alerji Uyarıları
             if (result.allergyWarnings.isNotEmpty) ...[
@@ -235,29 +342,56 @@ class ProductAnalysisScreen extends ConsumerWidget {
               const SizedBox(height: 16),
             ],
 
-            // Uyum Göstergeleri
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Uyum Göstergeleri', style: textTheme.titleMedium),
-                    const SizedBox(height: 14),
-                    _FitBar(
-                      label: 'Cilt Tipine Uygunluk',
-                      score: result.skinTypeFitScore,
-                    ),
-                    const SizedBox(height: 12),
-                    _FitBar(
-                      label: 'Hassas Cilt Uygunluğu',
-                      score: result.sensitiveSkinFitScore,
-                    ),
-                  ],
+            if (!result.hasNoIngredients) ...[
+              // Neden Bu Skor?
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Neden bu skor?', style: textTheme.titleMedium),
+                      const SizedBox(height: 10),
+                      if (result.scoreBreakdown.isEmpty)
+                        Text(
+                          'Riskli veya uyumsuz bileşen tespit edilmedi.',
+                          style: textTheme.bodyMedium,
+                        )
+                      else
+                        for (final item in result.scoreBreakdown) ...[
+                          _ScoreBreakdownRow(item: item),
+                          const SizedBox(height: 8),
+                        ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
+
+              // Uyum Göstergeleri
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Uyum Göstergeleri', style: textTheme.titleMedium),
+                      const SizedBox(height: 14),
+                      _FitBar(
+                        label: 'Cilt Tipine Uygunluk',
+                        score: result.skinTypeFitScore,
+                      ),
+                      const SizedBox(height: 12),
+                      _FitBar(
+                        label: 'Hassas Cilt Uygunluğu',
+                        score: result.sensitiveSkinFitScore,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // Genel Değerlendirme / Öneri
             Card(
@@ -285,18 +419,20 @@ class ProductAnalysisScreen extends ConsumerWidget {
             const SizedBox(height: 22),
 
             // Aksiyon butonları
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => IngredientAnalysisScreen(result: result),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.science_outlined),
-              label: const Text('İçeriği İncele'),
-            ),
-            const SizedBox(height: 10),
+            if (!result.hasNoIngredients) ...[
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => IngredientAnalysisScreen(result: result),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('İçeriği İncele'),
+              ),
+              const SizedBox(height: 10),
+            ],
             OutlinedButton.icon(
               onPressed: () => _showAddToTrackedSheet(context, ref),
               icon: const Icon(Icons.calendar_today_outlined),
@@ -461,6 +597,58 @@ class _QuickCountPill extends StatelessWidget {
         '$label: $count',
         style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
       ),
+    );
+  }
+}
+
+class _ScoreBreakdownRow extends StatelessWidget {
+  const _ScoreBreakdownRow({required this.item});
+
+  final ScoreBreakdownItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final isPositive = item.delta > 0;
+    final color = isPositive
+        ? AppColors.safe
+        : item.isAllergen || item.delta <= -15
+        ? AppColors.risky
+        : AppColors.caution;
+    final surface = isPositive
+        ? AppColors.safeSurface
+        : item.isAllergen || item.delta <= -15
+        ? AppColors.riskySurface
+        : AppColors.cautionSurface;
+    final deltaText = isPositive ? '+${item.delta}' : '${item.delta}';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            deltaText,
+            style: textTheme.labelMedium?.copyWith(color: color),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(item.ingredientName, style: textTheme.titleSmall),
+              Text(item.reasonTr, style: textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

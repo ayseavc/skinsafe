@@ -31,6 +31,10 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
         result.riskyIngredients.length +
         result.unknownIngredients.length;
 
+    final allergenUnknownSet = result.allergenMatchedUnknowns.toSet();
+    final riskyTotalCount =
+        result.riskyIngredients.length + result.allergenMatchedUnknowns.length;
+
     final visibleMatched = <_DisplayIngredient>[
       if (_selectedFilter == _IngredientFilter.all ||
           _selectedFilter == _IngredientFilter.risky)
@@ -45,6 +49,10 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
         for (final item in result.safeIngredients)
           _DisplayIngredient(ingredient: item, safety: SafetyLevel.safe),
     ];
+
+    final visibleRiskyUnknowns = _selectedFilter == _IngredientFilter.risky
+        ? result.allergenMatchedUnknowns
+        : const <String>[];
 
     final showUnknown =
         result.unknownIngredients.isNotEmpty &&
@@ -93,7 +101,7 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
                   ),
                   const SizedBox(width: 8),
                   _FilterChip(
-                    label: 'Riskli (${result.riskyIngredients.length})',
+                    label: 'Riskli ($riskyTotalCount)',
                     selected: _selectedFilter == _IngredientFilter.risky,
                     selectedColor: AppColors.risky,
                     onTap: () => setState(
@@ -116,7 +124,9 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (visibleMatched.isEmpty && !showUnknown)
+            if (visibleMatched.isEmpty &&
+                visibleRiskyUnknowns.isEmpty &&
+                !showUnknown)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
@@ -136,6 +146,11 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
               const SizedBox(height: 10),
             ],
 
+            for (final name in visibleRiskyUnknowns) ...[
+              _UnknownIngredientCard(name: name, isAllergen: true),
+              const SizedBox(height: 8),
+            ],
+
             if (showUnknown) ...[
               const SizedBox(height: 6),
               Text(
@@ -150,41 +165,9 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
               ),
               const SizedBox(height: 10),
               for (final name in result.unknownIngredients) ...[
-                Card(
-                  color: AppColors.surfaceWhite,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppColors.softSageSurface,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.help_outline_rounded,
-                            color: AppColors.textSecondary,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(name, style: textTheme.titleSmall),
-                              Text(
-                                'Sözlükte bulunamadı',
-                                style: textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                _UnknownIngredientCard(
+                  name: name,
+                  isAllergen: allergenUnknownSet.contains(name),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -239,6 +222,82 @@ class _IngredientAnalysisScreenState extends State<IngredientAnalysisScreen> {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UnknownIngredientCard extends StatelessWidget {
+  const _UnknownIngredientCard({required this.name, required this.isAllergen});
+
+  final String name;
+  final bool isAllergen;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: isAllergen ? AppColors.riskySurface : AppColors.surfaceWhite,
+      shape: isAllergen
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: AppColors.risky.withValues(alpha: 0.35)),
+            )
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: isAllergen
+                    ? AppColors.surfaceWhite
+                    : AppColors.softSageSurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                isAllergen
+                    ? Icons.warning_amber_rounded
+                    : Icons.help_outline_rounded,
+                color: isAllergen ? AppColors.risky : AppColors.textSecondary,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: textTheme.titleSmall),
+                  Text(
+                    isAllergen
+                        ? 'Profilindeki alerjenle eşleşti (sözlük dışı)'
+                        : 'Sözlükte bulunamadı',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: isAllergen
+                          ? AppColors.risky
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isAllergen)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.risky,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  'Riskli (Alerjen)',
+                  style: textTheme.labelSmall?.copyWith(color: Colors.white),
+                ),
+              ),
           ],
         ),
       ),

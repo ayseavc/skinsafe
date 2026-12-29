@@ -38,7 +38,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _skip() async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
-    await ref.read(userProfileProvider.notifier).skipOnboarding();
+    await ref
+        .read(userProfileProvider.notifier)
+        .skipOnboarding(
+          displayName: _nameController.text,
+          skinType: _selectedSkinType,
+          sensitivityLevel: _selectedSensitivity,
+          allergens: _selectedAllergens.toList(),
+        );
     if (mounted) setState(() => _isSaving = false);
   }
 
@@ -111,10 +118,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: _isSaving ? null : _skip,
-                    child: const Text('Atla'),
-                  ),
+                  const SizedBox(width: 48),
                 ],
               ),
               const SizedBox(height: 8),
@@ -138,12 +142,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               if (_currentStep == 0) ...[
                 ElevatedButton(
                   onPressed: _isSaving ? null : _nextStep,
-                  child: const Text('Profilimi Oluştur'),
+                  child: const Text('Profili Oluşturmaya Başla'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton(
                   onPressed: _isSaving ? null : _skip,
-                  child: const Text('Atla / Varsayılan Profille Devam Et'),
+                  child: const Text('Varsayılanla Hızlı Başla'),
                 ),
               ] else ...[
                 ElevatedButton(
@@ -156,8 +160,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextButton(
-                  onPressed: _isSaving ? null : _skip,
-                  child: const Text('Atla / Varsayılan Profille Devam Et'),
+                  onPressed: _isSaving ? null : _complete,
+                  child: const Text('Mevcut Seçimlerle Tamamla'),
                 ),
               ],
             ],

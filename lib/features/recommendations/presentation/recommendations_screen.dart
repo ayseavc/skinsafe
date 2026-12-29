@@ -71,8 +71,10 @@ class _RecommendationsScreenState extends ConsumerState<RecommendationsScreen> {
 
     final filtered = scored.where((result) {
       if (_onlyCompatible &&
-          (result.allergyWarnings.isNotEmpty ||
-              result.compatibilityScore < 75)) {
+          (result.verdict != CompatibilityVerdict.uygun ||
+              result.allergyWarnings.isNotEmpty ||
+              result.isLowCoverage ||
+              result.isInsufficientData)) {
         return false;
       }
       if (_selectedCategory != null &&
@@ -304,6 +306,10 @@ class _RecommendationCard extends StatelessWidget {
         AppColors.risky,
         AppColors.riskySurface,
       ),
+      CompatibilityVerdict.insufficientData => (
+        AppColors.textSecondary,
+        AppColors.softSageSurface,
+      ),
     };
 
     final beneficialNames = result.safeIngredients
@@ -335,7 +341,9 @@ class _RecommendationCard extends StatelessWidget {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      '${result.compatibilityScore}',
+                      result.verdict == CompatibilityVerdict.insufficientData
+                          ? '—'
+                          : '${result.compatibilityScore}',
                       style: textTheme.titleMedium?.copyWith(color: badgeColor),
                     ),
                   ),

@@ -206,5 +206,156 @@ void main() {
         expect(find.text('Hydra Boost Nemlendirici Jel'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'renders partial analysis coverage badge, low-coverage warning, and score breakdown',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const engine = SkinAnalysisEngine();
+        final unknowns = List<String>.generate(
+          20,
+          (i) => 'SyntheticCompound${String.fromCharCode(65 + i)}',
+        );
+        final product = Product(
+          barcode: '8880001112223',
+          name: 'Düşük Kapsam Serumu',
+          brand: 'PartialLab',
+          category: 'Serum',
+          rawIngredientsText: ['Aqua', ...unknowns].join(', '),
+          ingredientNames: const [],
+          source: ProductSource.openBeautyFacts,
+        );
+        final result = engine.analyze(
+          product: product,
+          profile: UserSkinProfile.defaultProfile,
+          dictionary: kSeedIngredients,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: SkinSafeTheme.lightTheme,
+              home: ProductAnalysisScreen(result: result),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kısmi Analiz (%5 tanındı)'), findsOneWidget);
+        expect(find.text('%5 içerik tanındı (1/21)'), findsOneWidget);
+        expect(find.textContaining('Düşük İçerik Kapsamı'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Neden bu skor?'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Neden bu skor?'), findsOneWidget);
+        expect(find.text('Kısmi İçerik Kapsamı'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'shows neutral insufficient data card for empty ingredients and pre-fills ManualInciScreen',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const engine = SkinAnalysisEngine();
+        const emptyProduct = Product(
+          barcode: '4005556667778',
+          name: 'İçeriği Boş Ürün',
+          brand: 'NoDataBrand',
+          category: 'Krem',
+          rawIngredientsText: '',
+          ingredientNames: [],
+          source: ProductSource.openBeautyFacts,
+        );
+        final result = engine.analyze(
+          product: emptyProduct,
+          profile: UserSkinProfile.defaultProfile,
+          dictionary: kSeedIngredients,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: SkinSafeTheme.lightTheme,
+              home: ProductAnalysisScreen(result: result),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Uygun Değil'), findsNothing);
+        expect(find.text('İçerik Verisi Eksik'), findsOneWidget);
+        expect(find.text('İçerik Listesini Manuel Gir'), findsOneWidget);
+
+        await tester.tap(find.text('İçerik Listesini Manuel Gir'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manuel İçerik Analizi'), findsOneWidget);
+        expect(find.text('İçeriği Boş Ürün'), findsOneWidget);
+        expect(find.text('NoDataBrand'), findsOneWidget);
+        expect(find.text('4005556667778'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'highlights custom allergen matched in unknown raw INCI token inside ingredient screen',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const engine = SkinAnalysisEngine();
+        const product = Product(
+          barcode: '4001112223339',
+          name: 'Lanolinli Krem',
+          brand: 'TestLab',
+          category: 'Krem',
+          rawIngredientsText: 'Aqua, PEG-75 Lanolin',
+          ingredientNames: [],
+        );
+        const profile = UserSkinProfile(
+          displayName: 'Test',
+          skinType: SkinType.normal,
+          sensitivityLevel: SensitivityLevel.medium,
+          allergens: ['Lanolin'],
+          onboardingCompleted: true,
+        );
+        final result = engine.analyze(
+          product: product,
+          profile: profile,
+          dictionary: kSeedIngredients,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: SkinSafeTheme.lightTheme,
+              home: ProductAnalysisScreen(result: result),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Alerji Profiline Göre Uyarılar'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('İçeriği İncele'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('İçeriği İncele'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('PEG-75 Lanolin'), findsOneWidget);
+        expect(find.text('Riskli (Alerjen)'), findsOneWidget);
+      },
+    );
   });
 }
