@@ -64,7 +64,7 @@ void main() {
 
         // 1) Onboarding ile özel profil oluştur: Hassas + Yüksek + Parfüm alerjisi
         expect(find.text('SkinSafe’e Hoş Geldin'), findsOneWidget);
-        await tester.tap(find.text('Profilimi Oluştur'));
+        await tester.tap(find.text('Profili Oluşturmaya Başla'));
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField), 'Aylin');

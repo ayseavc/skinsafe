@@ -21,6 +21,11 @@ class SkinAnalysisEngine {
     'sulfat',
   };
 
+  static final RegExp _separatorReplacePattern = RegExp(
+    r'[-_/()\[\],.:;+*•·●▪|]+',
+  );
+  static final RegExp _multiSpacePattern = RegExp(r'\s+');
+
   /// Verilen ürün, sözlük ve kullanıcı profiline göre uyumluluk analizi üretir.
   AnalysisResult analyze({
     required Product product,
@@ -38,12 +43,20 @@ class SkinAnalysisEngine {
       index: dictionaryIndex,
     );
 
-    // Hiç geçerli içerik ayrıştırılamadıysa sahte "100 / Uygun" dönme.
-    if (matchResult.matched.isEmpty && matchResult.unknown.isEmpty) {
+    final recognizedCount = matchResult.matched.length;
+    final totalIngredientCount = recognizedCount + matchResult.unknown.length;
+    final coverageRatio = totalIngredientCount == 0
+        ? 0.0
+        : recognizedCount / totalIngredientCount;
+    final isLowCoverage = totalIngredientCount > 0 && coverageRatio < 0.5;
+    final coveragePercent = (coverageRatio * 100).round();
+
+    // Hiç geçerli içerik ayrıştırılamadıysa nötr "İçerik Verisi Eksik" dön.
+    if (totalIngredientCount == 0) {
       return AnalysisResult(
         product: product,
         compatibilityScore: 0,
-        verdict: CompatibilityVerdict.uygunDegil,
+        verdict: CompatibilityVerdict.insufficientData,
         safeIngredients: const <Ingredient>[],
         cautionIngredients: const <Ingredient>[],
         riskyIngredients: const <Ingredient>[],
@@ -51,34 +64,114 @@ class SkinAnalysisEngine {
         allergyWarnings: const <String>[],
         skinTypeFitScore: 0,
         sensitiveSkinFitScore: 0,
+        recognizedCount: 0,
+        totalIngredientCount: 0,
+        coverageRatio: 0.0,
+        isLowCoverage: false,
+        isInsufficientData: true,
+        hasNoIngredients: true,
+        scoreBreakdown: const <ScoreBreakdownItem>[],
+        allergenMatchedUnknowns: const <String>[],
         summaryRecommendationTr:
-            'Analiz edilebilir geçerli bir içerik bulunamadı. '
-            'Lütfen ürünün INCI içerik listesini kontrol ederek tekrar dene.',
+            'Bu ürün için analiz edilebilir geçerli bir içerik bulunamadı. '
+            'İçerik listesini ürün ambalajından manuel girerek analiz edebilirsin.',
       );
     }
 
-    // Yalnızca sözlükte tanınmayan içerikler varsa nötr/dikkatli skor dön.
-    if (matchResult.matched.isEmpty && matchResult.unknown.isNotEmpty) {
+    final profileAllergens = _buildProfileAllergens(profile.allergens);
+    final normalizedAllergens = profileAllergens
+        .map((entry) => entry.normalizedKey)
+        .toSet();
+    final multiplier = profile.sensitivityLevel.penaltyMultiplier;
+
+    final allergyWarnings = <String>[];
+    final allergenMatchedUnknowns = <String>[];
+    final scoreBreakdown = <ScoreBreakdownItem>[];
+
+    // Yalnızca sözlükte tanınmayan içerikler varsa nötr/dikkatli başlangıç skoru
+    // uygula; ancak özel/standart alerjen eşleşmelerini yine de tam cezalandır.
+    if (recognizedCount == 0 && matchResult.unknown.isNotEmpty) {
+      var score = 50.0;
+      var sensitiveFit = 50.0;
+      var hasAllergenHit = false;
+
+      scoreBreakdown.add(
+        ScoreBreakdownItem(
+          ingredientName: 'Bilinmeyen içerikler',
+          reasonTr:
+              '${matchResult.unknown.length} içerik sözlükte bulunamadığı için '
+              'temel skor temkinli başlatıldı',
+          delta: -50,
+        ),
+      );
+
+      for (final rawToken in matchResult.unknown) {
+        final matchedLabels = _matchAllergensInUnknownToken(
+          rawToken,
+          profileAllergens,
+        );
+        if (matchedLabels.isNotEmpty) {
+          hasAllergenHit = true;
+          allergenMatchedUnknowns.add(rawToken);
+          final isSensitivityWeighted = _hasSensitivityWeightedKey(
+            matchedLabels.keys,
+          );
+          final penalty = isSensitivityWeighted ? 22.0 * multiplier : 20.0;
+          score -= penalty;
+          sensitiveFit -= 20.0;
+
+          final joinedLabels = matchedLabels.values.join(', ');
+          allergyWarnings.add(
+            '$rawToken — profilindeki $joinedLabels hassasiyetiyle eşleşti.',
+          );
+          scoreBreakdown.add(
+            ScoreBreakdownItem(
+              ingredientName: rawToken,
+              reasonTr:
+                  'Profilindeki $joinedLabels alerjeniyle eşleşti (sözlük dışı)',
+              delta: -penalty.round(),
+              isAllergen: true,
+            ),
+          );
+        }
+      }
+
+      final finalScore = score.round().clamp(0, 100);
+      final finalSensitiveFit = sensitiveFit.round().clamp(0, 100);
+      final verdict = hasAllergenHit
+          ? CompatibilityVerdict.fromScore(finalScore)
+          : CompatibilityVerdict.dikkatliKullan;
+
+      final summary = hasAllergenHit
+          ? 'Sözlükte tanınmayan içerikler arasında profilindeki alerjenlerle '
+                'eşleşen ${allergenMatchedUnknowns.length} madde tespit edildi. '
+                'Bu ürünü kullanmadan önce etiketi dikkatle kontrol etmen önerilir.'
+          : 'Listelenen ${matchResult.unknown.length} içerik sözlükte '
+                'bulunamadığı için kesin bir güvenlik değerlendirmesi yapılamadı. '
+                'Kullanmadan önce ürün etiketini incelemen ve yama testi yapman önerilir.';
+
       return AnalysisResult(
         product: product,
-        compatibilityScore: 50,
-        verdict: CompatibilityVerdict.dikkatliKullan,
+        compatibilityScore: finalScore,
+        verdict: verdict,
         safeIngredients: const <Ingredient>[],
         cautionIngredients: const <Ingredient>[],
         riskyIngredients: const <Ingredient>[],
         unknownIngredients: matchResult.unknown,
-        allergyWarnings: const <String>[],
+        allergyWarnings: allergyWarnings,
         skinTypeFitScore: 50,
-        sensitiveSkinFitScore: 50,
-        summaryRecommendationTr:
-            'Listelenen ${matchResult.unknown.length} içerik sözlükte '
-            'bulunamadığı için kesin bir güvenlik değerlendirmesi yapılamadı. '
-            'Kullanmadan önce ürün etiketini incelemen ve yama testi yapman önerilir.',
+        sensitiveSkinFitScore: finalSensitiveFit,
+        recognizedCount: 0,
+        totalIngredientCount: totalIngredientCount,
+        coverageRatio: 0.0,
+        isLowCoverage: true,
+        isInsufficientData: true,
+        hasNoIngredients: false,
+        scoreBreakdown: scoreBreakdown,
+        allergenMatchedUnknowns: allergenMatchedUnknowns,
+        summaryRecommendationTr: summary,
       );
     }
-
-    final normalizedAllergens = _normalizeAllergenSet(profile.allergens);
-    final multiplier = profile.sensitivityLevel.penaltyMultiplier;
 
     var score = 100.0;
     var skinTypeFit = 100.0;
@@ -89,46 +182,76 @@ class SkinAnalysisEngine {
     final safeList = <Ingredient>[];
     final cautionList = <Ingredient>[];
     final riskyList = <Ingredient>[];
-    final allergyWarnings = <String>[];
     final beneficialNames = <String>[];
 
     for (final ingredient in matchResult.matched) {
+      final position = matchResult.matchedPositions[ingredient.id];
+      final posWeight = _positionWeight(position);
       final groups = _normalizeAllergenSet(ingredient.allergenGroups);
-      final matchedAllergens = groups.intersection(normalizedAllergens);
+      final matchedAllergenMap = _matchAllergensInIngredient(
+        ingredient,
+        groups,
+        normalizedAllergens,
+        profileAllergens,
+      );
       final isSensitivityWeighted = groups
           .intersection(_sensitivityWeightedGroups)
           .isNotEmpty;
 
       var effectiveSafety = ingredient.baseSafety;
 
-      // 1) Kullanıcı alerjen çarpışması
-      if (matchedAllergens.isNotEmpty) {
+      // 1) Kullanıcı alerjen çarpışması (sıradan bağımsız her zaman tam ceza!)
+      if (matchedAllergenMap.isNotEmpty) {
         hasAllergenHit = true;
         effectiveSafety = SafetyLevel.risky;
         final allergyPenalty = isSensitivityWeighted ? 22.0 * multiplier : 20.0;
         score -= allergyPenalty;
         sensitiveFit -= 20.0;
 
-        final groupLabels = matchedAllergens
-            .map(allergenDisplayLabel)
-            .join(', ');
+        final groupLabels = matchedAllergenMap.values.join(', ');
         allergyWarnings.add(
           '${ingredient.turkishName} (${ingredient.inciName}) — profilindeki '
           '$groupLabels hassasiyetiyle eşleşti.',
         );
+        scoreBreakdown.add(
+          ScoreBreakdownItem(
+            ingredientName: ingredient.turkishName,
+            reasonTr: 'Profilindeki $groupLabels alerjeniyle eşleşti',
+            delta: -allergyPenalty.round(),
+            isAllergen: true,
+          ),
+        );
       } else {
-        // 2) Temel güvenlik derecesi cezaları
+        // 2) Temel güvenlik derecesi cezaları (INCI sıra ağırlıklı)
         switch (ingredient.baseSafety) {
           case SafetyLevel.risky:
-            final penalty = isSensitivityWeighted ? 18.0 * multiplier : 18.0;
+            final basePenalty = isSensitivityWeighted
+                ? 18.0 * multiplier
+                : 18.0;
+            final penalty = basePenalty * posWeight;
             score -= penalty;
-            sensitiveFit -= isSensitivityWeighted ? 18.0 : 10.0;
+            sensitiveFit -= (isSensitivityWeighted ? 18.0 : 10.0) * posWeight;
+            scoreBreakdown.add(
+              ScoreBreakdownItem(
+                ingredientName: ingredient.turkishName,
+                reasonTr: _positionReason('Riskli içerik', position),
+                delta: -penalty.round(),
+              ),
+            );
           case SafetyLevel.caution:
-            final penalty = isSensitivityWeighted ? 7.0 * multiplier : 7.0;
+            final basePenalty = isSensitivityWeighted ? 7.0 * multiplier : 7.0;
+            final penalty = basePenalty * posWeight;
             score -= penalty;
             if (isSensitivityWeighted) {
-              sensitiveFit -= 10.0 * multiplier;
+              sensitiveFit -= 10.0 * multiplier * posWeight;
             }
+            scoreBreakdown.add(
+              ScoreBreakdownItem(
+                ingredientName: ingredient.turkishName,
+                reasonTr: _positionReason('Dikkat gerektiren içerik', position),
+                delta: -penalty.round(),
+              ),
+            );
           case SafetyLevel.safe:
             break;
         }
@@ -137,11 +260,22 @@ class SkinAnalysisEngine {
       // 3) Cilt tipine göre kaçınılması gereken içerikler
       final isAvoidForSkin = ingredient.avoidFor.contains(profile.skinType);
       if (isAvoidForSkin) {
-        score -= 10.0;
-        skinTypeFit -= 14.0;
+        final penalty = 10.0 * posWeight;
+        score -= penalty;
+        skinTypeFit -= 14.0 * posWeight;
         if (effectiveSafety == SafetyLevel.safe) {
           effectiveSafety = SafetyLevel.caution;
         }
+        scoreBreakdown.add(
+          ScoreBreakdownItem(
+            ingredientName: ingredient.turkishName,
+            reasonTr: _positionReason(
+              '${profile.skinType.labelTr} cilt için kaçınılmalı',
+              position,
+            ),
+            delta: -penalty.round(),
+          ),
+        );
       }
 
       // 4) Yağlı ve akneli ciltlerde komedojenik kontrol
@@ -150,38 +284,70 @@ class SkinAnalysisEngine {
               profile.skinType == SkinType.oily) &&
           ingredient.comedogenicRating >= 3;
       if (isComedogenicRisk) {
-        final comedogenicPenalty = ingredient.comedogenicRating >= 4
+        final baseComedogenicPenalty = ingredient.comedogenicRating >= 4
             ? 12.0
             : 8.0;
+        final comedogenicPenalty = baseComedogenicPenalty * posWeight;
         score -= comedogenicPenalty;
-        skinTypeFit -= comedogenicPenalty + 4.0;
+        skinTypeFit -= comedogenicPenalty + 4.0 * posWeight;
         if (effectiveSafety == SafetyLevel.safe) {
           effectiveSafety = SafetyLevel.caution;
         }
+        scoreBreakdown.add(
+          ScoreBreakdownItem(
+            ingredientName: ingredient.turkishName,
+            reasonTr: _positionReason(
+              'Komedojenik risk (${ingredient.comedogenicRating}/5)',
+              position,
+            ),
+            delta: -comedogenicPenalty.round(),
+          ),
+        );
       }
 
       // 5) Hassas cilt profili için ek hassasiyet kesintisi
       if (profile.skinType == SkinType.sensitive &&
           isSensitivityWeighted &&
-          matchedAllergens.isEmpty) {
-        score -= 5.0;
-        sensitiveFit -= 8.0;
+          matchedAllergenMap.isEmpty) {
+        final penalty = 5.0 * posWeight;
+        score -= penalty;
+        sensitiveFit -= 8.0 * posWeight;
+        scoreBreakdown.add(
+          ScoreBreakdownItem(
+            ingredientName: ingredient.turkishName,
+            reasonTr: _positionReason('Hassas cilt ek kesintisi', position),
+            delta: -penalty.round(),
+          ),
+        );
       }
 
       // 6) Faydalı aktif içerik bonusu (alerjen veya avoidFor değilse)
       final isBeneficial =
           ingredient.beneficialFor.contains(profile.skinType) &&
-          matchedAllergens.isEmpty &&
+          matchedAllergenMap.isEmpty &&
           !isAvoidForSkin;
       if (isBeneficial) {
         if (beneficialBonusTotal < 10.0) {
-          final bonus = (beneficialBonusTotal + 2.5 <= 10.0)
-              ? 2.5
+          final desiredBonus = 2.5 * posWeight;
+          final bonus = (beneficialBonusTotal + desiredBonus <= 10.0)
+              ? desiredBonus
               : (10.0 - beneficialBonusTotal);
           score += bonus;
           beneficialBonusTotal += bonus;
+          if (bonus.round() > 0) {
+            scoreBreakdown.add(
+              ScoreBreakdownItem(
+                ingredientName: ingredient.turkishName,
+                reasonTr: _positionReason(
+                  '${profile.skinType.labelTr} cilt için faydalı aktif',
+                  position,
+                ),
+                delta: bonus.round(),
+              ),
+            );
+          }
         }
-        skinTypeFit += 3.0;
+        skinTypeFit += 3.0 * posWeight;
         if (beneficialNames.length < 2) {
           beneficialNames.add(ingredient.turkishName);
         }
@@ -197,9 +363,65 @@ class SkinAnalysisEngine {
       }
     }
 
+    // 7) Sözlükte olmayan ham INCI token'larında özel ve standart alerjen taraması
+    for (final rawToken in matchResult.unknown) {
+      final matchedLabels = _matchAllergensInUnknownToken(
+        rawToken,
+        profileAllergens,
+      );
+      if (matchedLabels.isNotEmpty) {
+        hasAllergenHit = true;
+        allergenMatchedUnknowns.add(rawToken);
+        final isSensitivityWeighted = _hasSensitivityWeightedKey(
+          matchedLabels.keys,
+        );
+        final allergyPenalty = isSensitivityWeighted ? 22.0 * multiplier : 20.0;
+        score -= allergyPenalty;
+        sensitiveFit -= 20.0;
+
+        final joinedLabels = matchedLabels.values.join(', ');
+        allergyWarnings.add(
+          '$rawToken — profilindeki $joinedLabels hassasiyetiyle eşleşti.',
+        );
+        scoreBreakdown.add(
+          ScoreBreakdownItem(
+            ingredientName: rawToken,
+            reasonTr:
+                'Profilindeki $joinedLabels alerjeniyle eşleşti (sözlük dışı)',
+            delta: -allergyPenalty.round(),
+            isAllergen: true,
+          ),
+        );
+      }
+    }
+
+    // Düşük kapsam (< %50 tanınan içerik) durumunda skor "Uygun" bandına çıkamaz.
+    if (isLowCoverage && score > 69.0) {
+      final drop = score - 69.0;
+      score = 69.0;
+      scoreBreakdown.add(
+        ScoreBreakdownItem(
+          ingredientName: 'Kısmi İçerik Kapsamı',
+          reasonTr:
+              'İçeriklerin yalnızca %$coveragePercent kadarı tanındığı için '
+              'skor üst sınıra çekildi',
+          delta: -drop.round(),
+        ),
+      );
+    }
+
     // Alerjen içeren ürün hiçbir koşulda "Uygun" skor bandına çıkamaz.
     if (hasAllergenHit && score > 65.0) {
+      final drop = score - 65.0;
       score = 65.0;
+      scoreBreakdown.add(
+        ScoreBreakdownItem(
+          ingredientName: 'Alerjen Üst Sınırı',
+          reasonTr: 'Profilindeki alerjen eşleşmesi nedeniyle skor sınırlandı',
+          delta: -drop.round(),
+          isAllergen: true,
+        ),
+      );
     }
 
     final finalScore = score.round().clamp(0, 100);
@@ -210,9 +432,11 @@ class SkinAnalysisEngine {
     final summary = _buildSummaryRecommendation(
       profile: profile,
       verdict: verdict,
-      riskyCount: riskyList.length,
+      riskyCount: riskyList.length + allergenMatchedUnknowns.length,
       cautionCount: cautionList.length,
       unknownCount: matchResult.unknown.length,
+      coveragePercent: coveragePercent,
+      isLowCoverage: isLowCoverage,
       allergyWarnings: allergyWarnings,
       beneficialNames: beneficialNames,
     );
@@ -229,22 +453,177 @@ class SkinAnalysisEngine {
       skinTypeFitScore: finalSkinTypeFit,
       sensitiveSkinFitScore: finalSensitiveFit,
       summaryRecommendationTr: summary,
+      recognizedCount: recognizedCount,
+      totalIngredientCount: totalIngredientCount,
+      coverageRatio: coverageRatio,
+      isLowCoverage: isLowCoverage,
+      isInsufficientData: false,
+      hasNoIngredients: false,
+      scoreBreakdown: scoreBreakdown,
+      allergenMatchedUnknowns: allergenMatchedUnknowns,
     );
   }
 
   /// Verilen içerik maddesinin kullanıcı profilindeki alerjenlerle çakışan
-  /// okunabilir Türkçe grup etiketlerini döner.
+  /// okunabilir Türkçe grup/özel alerjen etiketlerini döner.
   List<String> matchedAllergenLabels(
     Ingredient ingredient,
     UserSkinProfile profile,
   ) {
-    final profileAllergens = _normalizeAllergenSet(profile.allergens);
-    if (profileAllergens.isEmpty || ingredient.allergenGroups.isEmpty) {
-      return const <String>[];
-    }
+    final profileAllergens = _buildProfileAllergens(profile.allergens);
+    if (profileAllergens.isEmpty) return const <String>[];
+    final normalizedAllergens = profileAllergens
+        .map((e) => e.normalizedKey)
+        .toSet();
     final groups = _normalizeAllergenSet(ingredient.allergenGroups);
-    final hits = groups.intersection(profileAllergens);
-    return hits.map(allergenDisplayLabel).toList();
+    return _matchAllergensInIngredient(
+      ingredient,
+      groups,
+      normalizedAllergens,
+      profileAllergens,
+    ).values.toList();
+  }
+
+  double _positionWeight(int? index) {
+    if (index == null) return 1.0;
+    if (index < 5) return 1.25;
+    if (index < 15) return 1.0;
+    return 0.75;
+  }
+
+  String _positionReason(String baseReason, int? position) {
+    if (position == null) return baseReason;
+    final rank = position + 1;
+    if (position < 5) return '$baseReason (INCI #$rank, yüksek konsantrasyon)';
+    if (position >= 15) return '$baseReason (INCI #$rank, düşük konsantrasyon)';
+    return '$baseReason (INCI #$rank)';
+  }
+
+  List<_ProfileAllergenEntry> _buildProfileAllergens(List<String> items) {
+    final entries = <_ProfileAllergenEntry>[];
+    final seenKeys = <String>{};
+    for (final raw in items) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      final normalizedKey = normalizeAllergenKey(trimmed);
+      final foldedPhrase = _normalizePhrase(trimmed);
+      if (normalizedKey.isEmpty && foldedPhrase.isEmpty) continue;
+      final dedupeKey = normalizedKey.isNotEmpty ? normalizedKey : foldedPhrase;
+      if (!seenKeys.add(dedupeKey)) continue;
+      final isStandard = _isStandardAllergenKey(normalizedKey);
+      final label = isStandard ? allergenDisplayLabel(normalizedKey) : trimmed;
+      entries.add(
+        _ProfileAllergenEntry(
+          rawLabel: label,
+          normalizedKey: normalizedKey,
+          foldedPhrase: foldedPhrase,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  bool _isStandardAllergenKey(String key) {
+    return switch (key) {
+      'parfum' ||
+      'alkol' ||
+      'paraben' ||
+      'sulfat' ||
+      'silikon' ||
+      'esansiyel_yag' ||
+      'retinoid' ||
+      'koruyucu' ||
+      'formaldehit' => true,
+      _ => false,
+    };
+  }
+
+  bool _hasSensitivityWeightedKey(Iterable<String> keys) {
+    return keys.any(_sensitivityWeightedGroups.contains);
+  }
+
+  Map<String, String> _matchAllergensInIngredient(
+    Ingredient ingredient,
+    Set<String> ingredientGroups,
+    Set<String> normalizedProfileKeys,
+    List<_ProfileAllergenEntry> profileAllergens,
+  ) {
+    final matches = <String, String>{};
+    for (final group in ingredientGroups.intersection(normalizedProfileKeys)) {
+      matches[group] = allergenDisplayLabel(group);
+    }
+
+    final textCandidates = <String>[
+      ingredient.inciName,
+      ingredient.turkishName,
+      ...ingredient.aliases,
+    ];
+
+    for (final entry in profileAllergens) {
+      if (matches.containsKey(entry.normalizedKey)) continue;
+      if (textCandidates.any(
+        (candidate) => _matchesAllergenPhrase(candidate, entry.foldedPhrase),
+      )) {
+        matches[entry.normalizedKey] = entry.rawLabel;
+      }
+    }
+    return matches;
+  }
+
+  Map<String, String> _matchAllergensInUnknownToken(
+    String rawToken,
+    List<_ProfileAllergenEntry> profileAllergens,
+  ) {
+    final matches = <String, String>{};
+    for (final entry in profileAllergens) {
+      final phrases = _searchPhrasesForEntry(entry);
+      if (phrases.any((phrase) => _matchesAllergenPhrase(rawToken, phrase))) {
+        matches[entry.normalizedKey] = entry.rawLabel;
+      }
+    }
+    return matches;
+  }
+
+  List<String> _searchPhrasesForEntry(_ProfileAllergenEntry entry) {
+    final phrases = <String>{
+      if (entry.foldedPhrase.length >= 2) entry.foldedPhrase,
+    };
+    switch (entry.normalizedKey) {
+      case 'parfum':
+        phrases.addAll(['parfum', 'fragrance', 'koku', 'aroma']);
+      case 'alkol':
+        phrases.addAll(['alcohol', 'alkol', 'ethanol']);
+      case 'paraben':
+        phrases.addAll(['paraben', 'parabens']);
+      case 'sulfat':
+        phrases.addAll(['sulfate', 'sulfat', 'sls', 'sles']);
+      case 'silikon':
+        phrases.addAll(['silicone', 'silikon', 'dimethicone']);
+      case 'esansiyel_yag':
+        phrases.addAll(['essential oil', 'esansiyel yag', 'ucucu yag']);
+      case 'retinoid':
+        phrases.addAll(['retinol', 'retinoid', 'retinal']);
+      case 'formaldehit':
+        phrases.addAll(['formaldehyde', 'formaldehit']);
+    }
+    return phrases.toList();
+  }
+
+  String _normalizePhrase(String input) {
+    return _parser
+        .foldDiacritics(input)
+        .replaceAll(_separatorReplacePattern, ' ')
+        .replaceAll(_multiSpacePattern, ' ')
+        .trim();
+  }
+
+  bool _matchesAllergenPhrase(String text, String foldedAllergen) {
+    final needle = _normalizePhrase(foldedAllergen);
+    if (needle.length < 2) return false;
+    final haystack = _normalizePhrase(text);
+    if (haystack.isEmpty) return false;
+    return RegExp('(?:^|\\s)${RegExp.escape(needle)}(?:\$|\\s)')
+        .hasMatch(haystack);
   }
 
   Set<String> _normalizeAllergenSet(List<String> items) {
@@ -300,17 +679,23 @@ class SkinAnalysisEngine {
     required int riskyCount,
     required int cautionCount,
     required int unknownCount,
+    required int coveragePercent,
+    required bool isLowCoverage,
     required List<String> allergyWarnings,
     required List<String> beneficialNames,
   }) {
     final skinLabel = profile.skinType.labelTr.toLowerCase();
+    final lowCoveragePrefix = isLowCoverage
+        ? 'İçeriklerin yalnızca %$coveragePercent kadarı tanındığı için bu '
+              'rapor kısmi bir analizdir. '
+        : '';
     final unknownNote = unknownCount > 0
         ? ' Ayrıca $unknownCount içerik henüz sözlükte yer almadığından '
               'etiketi kontrol etmen önerilir.'
         : '';
 
     if (allergyWarnings.isNotEmpty) {
-      return 'Profilinde işaretlediğin alerjenlerle eşleşen '
+      return '${lowCoveragePrefix}Profilinde işaretlediğin alerjenlerle eşleşen '
           '${allergyWarnings.length} içerik tespit edildi; $skinLabel cildin '
           'için bu ürünü kullanmadan önce alternatiflere yönelmen önerilir. '
           'Kullanman gerekirse bilek içi yama testi yap.$unknownNote';
@@ -329,15 +714,27 @@ class SkinAnalysisEngine {
     }
 
     if (verdict == CompatibilityVerdict.dikkatliKullan) {
-      return '$skinLabel cildin için dikkat gerektiren '
+      return '$lowCoveragePrefix$skinLabel cildin için dikkat gerektiren '
           '${cautionCount + riskyCount} bileşen içeriyor. '
           'Düzenli kullanımdan önce küçük bir bölgede yama testi yapman '
           've tepkiyi gözlemlemen önerilir.$unknownNote';
     }
 
-    return '$skinLabel cilt profilin için yüksek risk taşıyan $riskyCount '
-        've dikkat gerektiren $cautionCount içerik bulundu. '
+    return '$lowCoveragePrefix$skinLabel cilt profilin için yüksek risk taşıyan '
+        '$riskyCount ve dikkat gerektiren $cautionCount içerik bulundu. '
         'Tahriş veya hassasiyet riskini azaltmak adına daha sade içerikli '
         'bir alternatif tercih etmen daha güvenli olacaktır.$unknownNote';
   }
+}
+
+class _ProfileAllergenEntry {
+  const _ProfileAllergenEntry({
+    required this.rawLabel,
+    required this.normalizedKey,
+    required this.foldedPhrase,
+  });
+
+  final String rawLabel;
+  final String normalizedKey;
+  final String foldedPhrase;
 }

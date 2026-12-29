@@ -61,8 +61,24 @@ class ProfileController extends AsyncNotifier<UserSkinProfile> {
     state = AsyncData(profile);
   }
 
-  Future<void> skipOnboarding() async {
-    final skipped = UserSkinProfile.defaultProfile.copyWith(
+  Future<void> skipOnboarding({
+    String? displayName,
+    SkinType? skinType,
+    SensitivityLevel? sensitivityLevel,
+    List<String>? allergens,
+  }) async {
+    final current = state.value ?? UserSkinProfile.defaultProfile;
+    final rawName = displayName?.trim();
+    final resolvedName = (rawName != null && rawName.isNotEmpty)
+        ? rawName
+        : current.displayName;
+    final skipped = current.copyWith(
+      displayName: resolvedName,
+      skinType: skinType ?? current.skinType,
+      sensitivityLevel: sensitivityLevel ?? current.sensitivityLevel,
+      allergens: allergens != null
+          ? List<String>.from(allergens)
+          : current.allergens,
       onboardingCompleted: true,
     );
     await ref.read(profileRepositoryProvider).saveProfile(skipped);
