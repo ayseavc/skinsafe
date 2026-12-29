@@ -10,7 +10,7 @@ class AllergenOption {
 abstract final class AppConstants {
   static const String appName = 'SkinSafe';
   static const String appSubtitle = 'Cilt Analizi Akıllı Asistanı';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.0';
 
   // Alt navigasyon sekme etiketleri
   static const String navHomeLabel = 'Ana Sayfa';

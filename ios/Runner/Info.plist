@@ -25,7 +25,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>SkinSafe, kozmetik ürün barkodlarını okuyup içerik analizi yapabilmek için kamera erişimine ihtiyaç duyar.</string>
+	<string>SkinSafe, kozmetik ürün barkodlarını taramak ve ürün arkasındaki içindekiler listesini fotoğraf ile okuyup analiz etmek için kamera erişimine ihtiyaç duyar.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SkinSafe, galerinden seçtiğin ürün ambalajı fotoğrafından içindekiler (INCI) listesini okuyup analiz etmek için fotoğraf arşivi erişimine ihtiyaç duyar.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

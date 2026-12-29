@@ -425,8 +425,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                         ),
                       );
                     },
-              icon: const Icon(Icons.edit_note_rounded),
-              label: const Text('Barkodsuz Manuel INCI Analizi'),
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: const Text('Fotoğraftan OCR / Manuel INCI Analizi'),
             ),
           ],
         ),

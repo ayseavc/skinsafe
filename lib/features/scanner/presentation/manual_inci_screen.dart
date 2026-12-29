@@ -10,6 +10,7 @@ import '../../../domain/services/barcode_payload_parser.dart';
 import '../../analysis/presentation/product_analysis_screen.dart';
 import '../../home/application/home_providers.dart';
 import '../../profile/application/profile_controller.dart';
+import '../application/ingredient_ocr_service.dart';
 
 /// Barkod bulunamadığında veya barkodsuz ürünler için manuel INCI analiz ekranı.
 class ManualInciScreen extends ConsumerStatefulWidget {
@@ -37,6 +38,9 @@ class _ManualInciScreenState extends ConsumerState<ManualInciScreen> {
   final TextEditingController _ingredientsController = TextEditingController();
 
   String? _validationError;
+  String? _ocrMessage;
+  bool _ocrMessageIsError = false;
+  bool _isReadingOcr = false;
   bool _isAnalyzing = false;
 
   @override
@@ -54,6 +58,35 @@ class _ManualInciScreenState extends ConsumerState<ManualInciScreen> {
     _barcodeController.dispose();
     _ingredientsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _scanWithOcr(OcrImageSource source) async {
+    if (_isReadingOcr || _isAnalyzing) return;
+    setState(() {
+      _isReadingOcr = true;
+      _ocrMessage = null;
+      _ocrMessageIsError = false;
+      _validationError = null;
+    });
+
+    final ocrResult = await ref
+        .read(ingredientOcrServiceProvider)
+        .scanIngredients(source);
+
+    if (!mounted) return;
+    setState(() {
+      _isReadingOcr = false;
+      if (ocrResult.isSuccess) {
+        _ingredientsController.text = ocrResult.extractedText;
+        _ocrMessage = ocrResult.message;
+        _ocrMessageIsError = false;
+      } else if (ocrResult.status == OcrReadStatus.cancelled) {
+        _ocrMessage = null;
+      } else {
+        _ocrMessage = ocrResult.message;
+        _ocrMessageIsError = true;
+      }
+    });
   }
 
   Future<void> _analyze() async {
@@ -187,11 +220,79 @@ class _ManualInciScreenState extends ConsumerState<ManualInciScreen> {
               const SizedBox(height: 16),
             ],
             Text(
-              'Ürün ambalajındaki INCI içerik listesini yapıştırarak anında '
-              'cilt uyumluluk analizi yapabilirsin.',
+              'Ürün ambalajındaki INCI içerik listesini yapıştırarak veya '
+              'fotoğrafını çekerek anında cilt uyumluluk analizi yapabilirsin.',
               style: textTheme.bodyMedium,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            Card(
+              color: AppColors.softSageSurface,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.document_scanner_outlined,
+                          color: AppColors.primarySageDark,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Fotoğraftan İçindekiler Oku (OCR)',
+                            style: textTheme.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      onPressed: (_isReadingOcr || _isAnalyzing)
+                          ? null
+                          : () => _scanWithOcr(OcrImageSource.camera),
+                      icon: _isReadingOcr
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.photo_camera_outlined),
+                      label: Text(
+                        _isReadingOcr
+                            ? 'Metin Okunuyor...'
+                            : 'İçindekiler Fotoğrafı Çek (OCR)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: (_isReadingOcr || _isAnalyzing)
+                          ? null
+                          : () => _scanWithOcr(OcrImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Galeriden Seç'),
+                    ),
+                    if (_ocrMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _ocrMessage!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: _ocrMessageIsError
+                              ? AppColors.caution
+                              : AppColors.primarySageDark,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(

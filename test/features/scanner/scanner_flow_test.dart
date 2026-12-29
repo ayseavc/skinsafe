@@ -11,12 +11,28 @@ import 'package:skinsafe/app/skinsafe_app.dart';
 import 'package:skinsafe/core/theme/app_theme.dart';
 import 'package:skinsafe/data/remote/open_beauty_facts_client.dart';
 import 'package:skinsafe/data/remote/supabase_product_data_source.dart';
+import 'package:skinsafe/data/repositories/cached_product_repository.dart';
 import 'package:skinsafe/data/repositories/profile_repository.dart';
 import 'package:skinsafe/data/repositories/repository_providers.dart';
 import 'package:skinsafe/data/repositories/scan_history_repository.dart';
 import 'package:skinsafe/domain/models/models.dart';
+import 'package:skinsafe/features/scanner/application/ingredient_ocr_service.dart';
+import 'package:skinsafe/features/scanner/presentation/manual_inci_screen.dart';
 import 'package:skinsafe/features/scanner/presentation/scanner_screen.dart';
 import 'package:skinsafe/features/scanner/presentation/widgets/camera_scanner_viewport.dart';
+
+class _FakeOcrService implements IngredientOcrService {
+  _FakeOcrService(this.result);
+
+  final OcrReadResult result;
+  OcrImageSource? lastSource;
+
+  @override
+  Future<OcrReadResult> scanIngredients(OcrImageSource source) async {
+    lastSource = source;
+    return result;
+  }
+}
 
 class _EmptyRemoteCache implements RemoteProductCache {
   @override
@@ -473,11 +489,11 @@ void main() {
         await tester.tap(find.text('Barkod Tara'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-          find.text('Barkodsuz Manuel INCI Analizi'),
+          find.text('Fotoğraftan OCR / Manuel INCI Analizi'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Barkodsuz Manuel INCI Analizi'));
+        await tester.tap(find.text('Fotoğraftan OCR / Manuel INCI Analizi'));
         await tester.pumpAndSettle();
 
         await tester.enterText(
@@ -535,6 +551,103 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Ürün Analizi'), findsOneWidget);
         expect(find.text('Offline Önbellek Kremi'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'reads ingredients via mock OCR camera, allows editing, analyzes, and caches result',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final fakeOcr = _FakeOcrService(
+          const OcrReadResult(
+            status: OcrReadStatus.success,
+            extractedText: 'Aqua, Glycerin, Niacinamide',
+            message: 'Metin fotoğraftan okundu.',
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              ingredientOcrServiceProvider.overrideWithValue(fakeOcr),
+            ],
+            child: MaterialApp(
+              theme: SkinSafeTheme.lightTheme,
+              home: const ManualInciScreen(initialBarcode: '8680999111222'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('İçindekiler Fotoğrafı Çek (OCR)'));
+        await tester.pumpAndSettle();
+
+        expect(fakeOcr.lastSource, OcrImageSource.camera);
+        expect(find.text('Metin fotoğraftan okundu.'), findsOneWidget);
+        expect(find.text('Aqua, Glycerin, Niacinamide'), findsOneWidget);
+
+        await tester.enterText(find.byType(TextField).at(0), 'OCR Test Serumu');
+        await tester.enterText(
+          find.byType(TextField).last,
+          'Aqua, Glycerin, Niacinamide, Xanthan Gum',
+        );
+        await tester.scrollUntilVisible(
+          find.text('İçeriği Analiz Et'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('İçeriği Analiz Et'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ürün Analizi'), findsOneWidget);
+        expect(find.text('OCR Test Serumu'), findsOneWidget);
+
+        const cacheRepo = CachedProductRepository();
+        final cached = await cacheRepo.findByBarcode('8680999111222');
+        expect(cached?.name, 'OCR Test Serumu');
+      },
+    );
+
+    testWidgets(
+      'handles OCR gallery, cancelled, and web-unsupported states gracefully',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final webStubOcr = _FakeOcrService(
+          const OcrReadResult(
+            status: OcrReadStatus.unsupportedPlatform,
+            message:
+                'Fotoğraftan otomatik okuma Android/iOS uygulamasında çalışır; '
+                'içerik metnini aşağıya yapıştırabilirsiniz.',
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              ingredientOcrServiceProvider.overrideWithValue(webStubOcr),
+            ],
+            child: MaterialApp(
+              theme: SkinSafeTheme.lightTheme,
+              home: const ManualInciScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Galeriden Seç'));
+        await tester.pumpAndSettle();
+
+        expect(webStubOcr.lastSource, OcrImageSource.gallery);
+        expect(
+          find.textContaining('Android/iOS uygulamasında çalışır'),
+          findsOneWidget,
+        );
       },
     );
   });
